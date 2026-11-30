@@ -25,8 +25,11 @@ interface ObjectLinkDao {
         return insertLink(ObjectLinkEntity(objectId, targetId)) != -1L
     }
 
-    @Query("DELETE FROM object_links WHERE objectId = :objectId AND targetId = :targetId")
-    suspend fun removeLink(objectId: Long, targetId: Long)
+    @Query("SELECT targetId FROM object_links WHERE objectId = :objectId LIMIT 1")
+    fun getLink(objectId: Long): Flow<Long>
+
+    @Query("DELETE FROM object_links WHERE objectId = :objectId")
+    suspend fun removeLink(objectId: Long)
 
     // Все связанные объекты (в обе стороны)
     @Query("""
@@ -53,4 +56,41 @@ interface ObjectLinkDao {
           AND NOT EXISTS (SELECT 1 FROM object_links l WHERE l.objectId = o.id)
     """)
     fun getValidObjects(): Flow<List<ObjectEntity>>
+
+    @Query("""
+        SELECT o.id FROM objectData o
+        WHERE EXISTS (SELECT 1 FROM object_links l WHERE l.objectId = o.id)
+    """)
+    fun getInvalidObjectsIds(): Flow<List<Long>>
+
+    @Query("UPDATE OR IGNORE object_links SET targetId = :newTargetId WHERE targetId = :oldTargetId")
+    suspend fun redirectTargetLinks(oldTargetId: Long, newTargetId: Long)
+
+    @Query("DELETE FROM object_links WHERE targetId = :oldTargetId")
+    suspend fun removeOldTargetLinks(oldTargetId: Long)
+
+    /**
+     * Умное создание связи:
+     * 1. Создает связь (objectId -> targetId).
+     * 2. Перенаправляет все объекты, ранее ссылавшиеся на objectId, на targetId.
+     */
+    @Transaction
+    suspend fun addSmartLink(objectId: Long, targetId: Long?): Boolean {
+        if (targetId != null) {
+            if (objectId == targetId) return false
+            if (reverseLinkExists(objectId, targetId)) return false
+
+            val inserted = insertLink(ObjectLinkEntity(objectId, targetId)) != -1L
+            if (inserted) {
+                // Перенаправляем все входящие ссылки с objectId на targetId
+                redirectTargetLinks(oldTargetId = objectId, newTargetId = targetId)
+                // Удаляем возможные оставшиеся ссылки, если UPDATE проигнорировал дубликаты
+                removeOldTargetLinks(oldTargetId = objectId)
+            }
+            return inserted
+        } else {
+            removeLink(objectId)
+            return true
+        }
+    }
 }

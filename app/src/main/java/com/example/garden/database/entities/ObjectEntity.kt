@@ -10,6 +10,7 @@ import androidx.room.FtsOptions
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.garden.R
+import com.example.garden.ui.components.icons.AccountIco
 import com.example.garden.ui.components.icons.CloseIco
 import com.example.garden.ui.components.icons.InfoIco
 import kotlinx.parcelize.IgnoredOnParcel
@@ -700,12 +701,13 @@ enum class CardSize : Parcelable {
 @Parcelize
 @Serializable
 enum class SavedIcons : Parcelable {
-    CLOSE_ICO, INFO_ICO;
+    CLOSE_ICO, INFO_ICO, ACCOUNT_ICO;
 
     val imageVector: ImageVector
         get() = when (this) {
             CLOSE_ICO -> CloseIco
             INFO_ICO -> InfoIco
+            ACCOUNT_ICO -> AccountIco
         }
 }
 

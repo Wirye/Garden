@@ -97,35 +97,35 @@ fun AboutAppScreen(
             Spacer(modifier = Modifier.height(MaterialTheme.spacing.medium))
 
             BlockTitle(stringResource(R.string.DataSources))
-            Column(
+            SettingsBlock(
                 modifier = Modifier
                     .padding(
                         top = MaterialTheme.spacing.extraSmall,
                         start = leftInset + MaterialTheme.spacing.screenHorizontal,
                         end = rightInset + MaterialTheme.spacing.screenHorizontal
                     )
-                    .clip(MaterialTheme.shapes.extraLarge)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
-                AboutAppBlock(
-                    title = "AniLibria",
-                    ico = ImageData.Url("https://www.google.com/s2/favicons?domain=aniliberty.top&sz=128"),
-                ) {
-                    uriHandler.openUri("https://anilibria.top")
-                }
+                Column {
+                    AboutAppBlock(
+                        title = "AniLibria",
+                        ico = ImageData.Url("https://www.google.com/s2/favicons?domain=aniliberty.top&sz=128"),
+                    ) {
+                        uriHandler.openUri("https://anilibria.top")
+                    }
 
-                AboutAppBlock(
-                    title = "MangaDex",
-                    ico = ImageData.Url("https://www.google.com/s2/favicons?domain=mangadex.org&sz=128"),
-                ) {
-                    uriHandler.openUri("https://mangadex.org")
-                }
+                    AboutAppBlock(
+                        title = "MangaDex",
+                        ico = ImageData.Url("https://www.google.com/s2/favicons?domain=mangadex.org&sz=128"),
+                    ) {
+                        uriHandler.openUri("https://mangadex.org")
+                    }
 
-                AboutAppBlock(
-                    title = "MusicBrainz",
-                    ico = ImageData.Url("https://www.google.com/s2/favicons?domain=musicbrainz.org&sz=128"),
-                ) {
-                    uriHandler.openUri("https://musicbrainz.org")
+                    AboutAppBlock(
+                        title = "MusicBrainz",
+                        ico = ImageData.Url("https://www.google.com/s2/favicons?domain=musicbrainz.org&sz=128"),
+                    ) {
+                        uriHandler.openUri("https://musicbrainz.org")
+                    }
                 }
             }
         }
@@ -205,7 +205,7 @@ private fun BlockTitle(
 
     Text(
         modifier = Modifier.padding(
-            start = leftInset + MaterialTheme.spacing.screenHorizontal,
+            start = leftInset + MaterialTheme.spacing.screenHorizontal + MaterialTheme.spacing.medium,
             end = rightInset + MaterialTheme.spacing.screenHorizontal
         ),
         text = title,

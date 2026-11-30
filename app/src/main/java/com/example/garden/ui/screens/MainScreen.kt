@@ -68,11 +68,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.garden.AniLibriaClient
 import com.example.garden.GlobalSearchState
 import com.example.garden.Layer
 import com.example.garden.OverLayLayer
 import com.example.garden.R
 import com.example.garden.ResultKeys
+import com.example.garden.appsettings.AuthManager
 import com.example.garden.database.entities.CardSize
 import com.example.garden.database.entities.CarouselType
 import com.example.garden.database.entities.CollectionType
@@ -82,6 +84,7 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.PlayListType
 import com.example.garden.database.entities.SizeType
+import com.example.garden.ui.components.AniLibriaReLoginAskBottomSheet
 import com.example.garden.ui.components.CardChoice
 import com.example.garden.ui.components.CarouselChildsEdit
 import com.example.garden.ui.components.MainPageBottomBar
@@ -106,12 +109,15 @@ import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.RecentQueriesViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.example.garden.viewmodel.SearchViewModel
+import com.github.wirye.anilibriakt.exception.AniLibriaException
+import com.github.wirye.anilibriakt.model.UserProfileFields
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -134,7 +140,8 @@ fun MainScreen(
     authViewModel: AuthViewModel,
     recentQueriesViewModel: RecentQueriesViewModel,
     searchViewModel: SearchViewModel,
-    objectLinksViewModel: ObjectLinksViewModel
+    objectLinksViewModel: ObjectLinksViewModel,
+    authManager: AuthManager
 ) {
     val backStack = layersViewModel.backStack
     val mainPagesBackStack = layersViewModel.mainPagesStack
@@ -146,6 +153,33 @@ fun MainScreen(
 
     CompositionLocalProvider(LocalHazeStates provides HazeStates(hazeStates.value)) {
         CompositionLocalProvider(LocalHazeLayers provides hazeLayers) {
+            val coroutine = rememberCoroutineScope()
+            var isAnLoginChecked by rememberSaveable { mutableStateOf(false) }
+            var isReLoginSheetVisible by remember { mutableStateOf(false) }
+
+            LaunchedEffect(Unit, isAnLoginChecked) {
+                coroutine.launch {
+                    val token = authManager.getToken()
+                    val isAniLibriaAuthorized =
+                        authManager.authStateFlow.first().isAniLibriaAuthorized
+
+                    if (token.isNotBlank() || isAniLibriaAuthorized) {
+                        AniLibriaClient.account.auth.getProfile(
+                            requestedData = listOf(
+                                UserProfileFields.NickName
+                            )
+                        ).onSuccess {
+                            isAnLoginChecked = true
+                        }.onFailure {
+                            if (it is AniLibriaException.InvalidCredentialsException) {
+                                isReLoginSheetVisible = true
+                            }
+
+                            isAnLoginChecked = true
+                        }
+                    }
+                }
+            }
 
             val bottomBarHeight = remember { mutableStateOf(0.dp) }
             Box(
@@ -270,6 +304,25 @@ fun MainScreen(
                         )
                     }
                 }
+
+                Box {
+                    if (isReLoginSheetVisible) {
+                        AniLibriaReLoginAskBottomSheet(
+                            onDismiss = { isReLoginSheetVisible = false },
+                            onSuccess = {
+                                isReLoginSheetVisible = false
+
+                                layersViewModel.openLayer(
+                                    Layer.AniLibertyLoginPage()
+                                )
+
+                                coroutine.launch {
+                                    AniLibriaClient.account.auth.logout()
+                                }
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -296,10 +349,11 @@ private fun LayerContent(
     val coroutineScope = rememberCoroutineScope()
     fun openCard(data: ObjectData) {
         coroutineScope.launch {
-            when(data) {
+            when (data) {
                 is ObjectData.Card.Anime -> {
                     if (data.id.isLocalId()) {
-                        val card = mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Anime
+                        val card =
+                            mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Anime
 
                         if (card != null) {
                             layersViewModel.openLayer(
@@ -310,7 +364,10 @@ private fun LayerContent(
                             )
                         }
                     } else {
-                        val card = if (data.anilibriaCardId == null) data else mainViewModel.getCardByAniLibriaCardId(data.anilibriaCardId) ?: data
+                        val card =
+                            if (data.anilibriaCardId == null) data else mainViewModel.getCardByAniLibriaCardId(
+                                data.anilibriaCardId
+                            ) ?: data
 
                         layersViewModel.openLayer(
                             Layer.AnimePage(
@@ -652,14 +709,19 @@ private fun LayerContent(
                     val coroutineScope = rememberCoroutineScope()
 
                     CreateCardPage(
+                        objectLinksViewModel = objectLinksViewModel,
                         searchViewModel = searchViewModel,
                         layer = layer,
                         layersViewModel = layersViewModel,
                         resultSenderViewModel = resultSenderViewModel,
-                        onClose = { closeLayer() },
+                        onClose = closeLayer,
                         onCloseAndApply = { objData, layer ->
                             coroutineScope.launch {
                                 mainViewModel.saveObject(objData, PageType.Home, layer.parentId)
+                                val linkTargetObjId = layer.linkTargetObjId
+                                if (objData.id.isLocalId() && (objData.id.toLongId() != 0L || objData.id.toLongId() != -1L)) {
+                                    objectLinksViewModel.addSmartLink(objData.id.toLongId(), linkTargetObjId)
+                                }
                             }
                             closeLayer()
                         }

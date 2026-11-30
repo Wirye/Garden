@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -62,6 +64,7 @@ fun CardChoice(
     isSingleChoice: Boolean,
     cardTypes: List<ElementType>,
     initCardsList: List<Long>,
+    exceptionsIdsList: List<Long> = emptyList(),
     onDismiss: () -> Unit,
     onApply: (List<Long>) -> Unit
 ) {
@@ -166,7 +169,6 @@ fun CardChoice(
                 ) {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         contentPadding = PaddingValues(bottom = MaterialTheme.dimens.minButtonHeight + MaterialTheme.spacing.medium)
                     ) {
@@ -175,7 +177,7 @@ fun CardChoice(
                             key = pagingCards.itemKey { it.id }
                         ) { index ->
                             val entity = pagingCards[index]
-                            if (entity != null) {
+                            if (entity != null && entity.id !in exceptionsIdsList) {
                                 val card =
                                     entity.info.injectLocalObjectEntityData(entity) as ObjectData.Card
                                 val isSelected = entity.id in selectedCardIds
@@ -206,6 +208,10 @@ fun CardChoice(
                                 ) {
                                     CardPreview(isSupportDragging = false, card = card)
                                 }
+
+                                Spacer(
+                                    modifier = Modifier.fillMaxWidth().height(MaterialTheme.spacing.small)
+                                )
                             }
                         }
                     }

@@ -167,7 +167,7 @@ fun MainPage(
         val heightPx = with(density) { topBarHeight.toPx() }.coerceAtLeast(1f)
         val translationY = {
             val fraction =
-                (if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else Int.MAX_VALUE.toFloat() / heightPx).coerceIn(
+                ((if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else Int.MAX_VALUE.toFloat()) / heightPx).coerceIn(
                     0f,
                     1f
                 )

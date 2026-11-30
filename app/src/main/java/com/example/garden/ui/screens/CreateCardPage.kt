@@ -1,6 +1,5 @@
 package com.example.garden.ui.screens
 
-import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -105,6 +104,7 @@ import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PlayListType
+import com.example.garden.ui.components.AppAsyncImage
 import com.example.garden.ui.components.AsyncImageWithAddPlaceholder
 import com.example.garden.ui.components.CardChoice
 import com.example.garden.ui.components.CardPreview
@@ -144,10 +144,13 @@ import com.example.garden.ui.utils.toDraft
 import com.example.garden.ui.utils.toEpisodeInfo
 import com.example.garden.ui.utils.toObjectData
 import com.example.garden.utils.getArtistType
+import com.example.garden.utils.isLocalId
+import com.example.garden.utils.toLongId
 import com.example.garden.utils.toObjectEntity
 import com.example.garden.viewmodel.CreateCardViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.ListSearchState
+import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.PageWithSearchSaveOutput
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.example.garden.viewmodel.SearchViewModel
@@ -157,6 +160,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun CreateCardPage(
+    objectLinksViewModel: ObjectLinksViewModel,
     searchViewModel: SearchViewModel,
     layer: Layer.CreateCardPage,
     layersViewModel: LayersViewModel,
@@ -408,6 +412,8 @@ fun CreateCardPage(
 
         val isBannerImageChangeDialogExpanded = remember { mutableStateOf(false) }
 
+        var isLinkSheetVisible by rememberSaveable { mutableStateOf(false) }
+
         val openBannerImagePicker = rememberFilePicker(
             mimeTypes = arrayOf("image/*")
         ) { uri ->
@@ -515,6 +521,22 @@ fun CreateCardPage(
                 else -> {}
             }
         }
+
+        var isLinkTargetIdChoiceExpanded by remember { mutableStateOf(false) }
+
+        SmartFilePicker(
+            expanded = isLinkTargetIdChoiceExpanded,
+            onDismiss = { isLinkTargetIdChoiceExpanded = false },
+            onFileDelete = {
+                stateViewModel.update {
+                    copy(
+                        linkTargetObjId = null
+                    )
+                }
+            },
+            onFileChange = { isLinkSheetVisible = true },
+            hazeState = LocalHazeLayers.current.mainScreen
+        )
 
         LazyColumn(
             state = listState,
@@ -1538,6 +1560,25 @@ fun CreateCardPage(
                                 isLinkCardChoiceExpanded = true
                             },
                             icon = {
+                                AppAsyncImage(
+                                    imageData = when (stateViewModel.state.cardType) {
+                                        ElementType.AnimeCard -> ImageData.Url("https://www.google.com/s2/favicons?domain=aniliberty.top&sz=128")
+                                        ElementType.MangaCard -> ImageData.Url("https://www.google.com/s2/favicons?domain=mangadex.org&sz=128")
+                                        else -> ImageData.Url("https://www.google.com/s2/favicons?domain=musicbrainz.org&sz=128")
+                                    },
+                                    modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                )
+                            }
+                        )
+
+                        PopupMenuItem(
+                            text = stringResource(R.string.link),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                isExtraButtonsMenuOpened.value = false
+                                isLinkTargetIdChoiceExpanded = true
+                            },
+                            icon = {
                                 Icon(
                                     imageVector = LinkIco,
                                     contentDescription = null,
@@ -1615,6 +1656,33 @@ fun CreateCardPage(
                     }
                 }
             }
+        }
+
+        val cardId = stateViewModel.state.cardId
+        val linkTargetObjId by objectLinksViewModel.getLink(if (cardId != null && cardId.isLocalId()) cardId.toLongId() else -1L)
+            .collectAsStateWithLifecycle(-1L)
+        val exceptionsList by objectLinksViewModel.getInvalidObjectsIds()
+            .collectAsStateWithLifecycle(emptyList())
+
+        if (isLinkSheetVisible) {
+            CardChoice(
+                searchViewModel = searchViewModel,
+                isSingleChoice = true,
+                cardTypes = listOf(stateViewModel.state.cardType),
+                initCardsList = if (linkTargetObjId != -1L) listOf(linkTargetObjId) else emptyList(),
+                exceptionsIdsList = exceptionsList + if (cardId != null && cardId.isLocalId()) listOf(cardId.toLongId()) else emptyList(),
+                onDismiss = { isLinkSheetVisible = false },
+                onApply = {
+                    isLinkSheetVisible = false
+                    if (it.isNotEmpty()) {
+                        stateViewModel.update {
+                            copy(
+                                linkTargetObjId = it.first()
+                            )
+                        }
+                    }
+                }
+            )
         }
     }
 

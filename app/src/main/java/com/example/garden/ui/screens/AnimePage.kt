@@ -304,7 +304,7 @@ fun AnimePage(
             } else emptyList())
         }
 
-        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { card.anilibriaCardId != null && it.anilibriaCardId != card.anilibriaCardId }) }
+        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId()) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
 
         LaunchedEffect(card, updater) {
             val tracked = isContentRefreshing

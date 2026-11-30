@@ -624,7 +624,7 @@ fun PageWithSearch(
 
                 DropDownMenuWithBlur(
                     expanded = { isExtraOptionsExpanded },
-                    hazeState = LocalHazeStates.current.hazeStates[LocalLayerIndex.current],
+                    hazeState = LocalHazeLayers.current.mainScreen,
                     onDismissRequest = { isExtraOptionsExpanded = false }
                 ) {
                     PopupMenuItem(

@@ -212,6 +212,7 @@
     <string name="authors">Авторы</string>
     <string name="studio">Студия</string>
     <string name="OnDevice">На устройстве</string>
+    <string name="YouHaveBeenLoggedOutOfYourAniLibriaAccount">Вас выкинуло из аккаунта АниЛибрии</string>
     <string name="RecentQueries">Недавние запросы</string>
     <string name="AboutApp">О приложении</string>
     <string name="DataSources">Источники данных</string>

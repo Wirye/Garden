@@ -119,7 +119,8 @@ sealed class Layer(
         var playlistType: PlayListType,
         var anilibriaCardId: Long? = null,
         var musicBrainzCardId: String? = null,
-        var mangadexCardId: String? = null
+        var mangadexCardId: String? = null,
+        var linkTargetObjId: Long? = null,
     ) : Layer()
 
     @Parcelize
@@ -353,7 +354,8 @@ class MainActivity : ComponentActivity() {
                             authViewModel = authViewModel,
                             recentQueriesViewModel = recentQueriesViewModel,
                             searchViewModel = searchViewModel,
-                            objectLinksViewModel = objectLinksViewModel
+                            objectLinksViewModel = objectLinksViewModel,
+                            authManager = authManager
                         )
                     }
                 }
