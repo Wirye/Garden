@@ -12,4 +12,5 @@ class ObjectLinksRepositoryImpl(private val dao: ObjectLinkDao) : ObjectLinksRep
     override fun getValidObjects() = dao.getValidObjects()
     override fun getInvalidObjectsIds(): Flow<List<Long>> = dao.getInvalidObjectsIds()
     override fun getLink(objectId: Long): Flow<Long> = dao.getLink(objectId)
+    override suspend fun removeOldTargetLinks(oldTargetId: Long) = dao.removeOldTargetLinks(oldTargetId)
 }

@@ -12,4 +12,5 @@ interface ObjectLinksRepository {
     fun getValidObjects(): Flow<List<ObjectEntity>>
     fun getInvalidObjectsIds(): Flow<List<Long>>
     fun getLink(objectId: Long): Flow<Long>
+    suspend fun removeOldTargetLinks(oldTargetId: Long)
 }

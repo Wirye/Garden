@@ -14,6 +14,7 @@ import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
+import com.example.garden.repository.objectLinks.ObjectLinksRepository
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.uiRepository.UiRepository
 import com.example.garden.utils.toLongId
@@ -32,7 +33,8 @@ sealed interface CarouselState {
 
 class MainViewModel(
     private val repository: ObjectRepository,
-    private val uiRepository: UiRepository
+    private val uiRepository: UiRepository,
+    private val objectLinksRepository: ObjectLinksRepository
 ) : ViewModel() {
     private val _carouselStates = MutableStateFlow<Map<String, CarouselState>>(emptyMap())
     val carouselStates: StateFlow<Map<String, CarouselState>> = _carouselStates.asStateFlow()
@@ -248,6 +250,7 @@ class MainViewModel(
 
     suspend fun deleteObjectById(id: Long) {
         val obj = repository.getById(id) ?: return
+        objectLinksRepository.removeOldTargetLinks(id)
         repository.deleteObject(
             id = obj.id,
             parentId = obj.parentId,

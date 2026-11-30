@@ -1571,21 +1571,26 @@ fun CreateCardPage(
                             }
                         )
 
-                        PopupMenuItem(
-                            text = stringResource(R.string.link),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                isExtraButtonsMenuOpened.value = false
-                                isLinkTargetIdChoiceExpanded = true
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = LinkIco,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
-                                )
-                            }
-                        )
+                        if (stateViewModel.state.cardType in listOf(
+                                ElementType.AnimeCard, ElementType.MangaCard
+                            )
+                        ) {
+                            PopupMenuItem(
+                                text = stringResource(R.string.link),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                    isExtraButtonsMenuOpened.value = false
+                                    isLinkTargetIdChoiceExpanded = true
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = LinkIco,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                    )
+                                }
+                            )
+                        }
                     } else {
                         PopupMenuItem(
                             text = stringResource(R.string.nothingIsHere),

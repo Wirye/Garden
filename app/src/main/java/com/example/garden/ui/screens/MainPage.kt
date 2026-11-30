@@ -1,6 +1,7 @@
 package com.example.garden.ui.screens
 
 import android.annotation.SuppressLint
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -154,6 +155,12 @@ fun MainPage(
 
     val pagingItems: LazyPagingItems<ObjectWithChilds2> =
         viewModel.getPagePagingObjects(layer.page).collectAsLazyPagingItems()
+
+    LaunchedEffect(pagingItems.itemSnapshotList, pagingItems.itemCount) {
+        Log.e("ITIITSDA", "${
+            pagingItems.itemSnapshotList.items
+        }")
+    }
 
     val arrangementSpacing = MaterialTheme.spacing.extraLarge
     Box(

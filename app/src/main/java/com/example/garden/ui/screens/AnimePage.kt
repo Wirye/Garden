@@ -209,11 +209,13 @@ fun AnimePage(
         }
     }
 
-    val card =
+    val entity =
         if (layer.card.id.isLocalId() && (layer.card.id.toLongId() != 0L || layer.card.id.toLongId() != -1L))
             (mainViewModel.getObjectByIdAsFlow(layer.card.id.toLongId())
-                .collectAsStateWithLifecycle(initialValue = null).value?.info?.takeIf { it is ObjectData.Card.Anime }) as? ObjectData.Card.Anime
-        else layer.card
+                .collectAsStateWithLifecycle(initialValue = null).value)
+        else null
+
+    val card= entity?.info?.injectLocalObjectEntityData(entity) as? ObjectData.Card.Anime
 
     val genre = remember(card) { mutableStateOf(card?.genre ?: emptyList()) }
 
@@ -298,13 +300,21 @@ fun AnimePage(
                 )
             }.filterIsInstance<ObjectData.Card.Anime>()
 
+        val gr2 = (if (card.id.isLocalId()) objectLinksViewModel.getRelatedObjects(card.id.toLongId()) else flowOf(
+            emptyList()
+        )).collectAsStateWithLifecycle(emptyList()).value
+
+        LaunchedEffect(gr2) {
+            Log.e("GR2", "$gr2, ${card.id}")
+        }
+
         val comparedGroups by remember(groups, webGroupsObjects) {
             mutableStateOf(groups + if (webGroupsObjects is ListState.Loaded) (webGroupsObjects as ListState.Loaded).episodes.filter {
                 it.anilibriaCardId !in groups.map { card -> card.anilibriaCardId }.toSet()
             } else emptyList())
         }
 
-        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId()) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
+        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L)) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
 
         LaunchedEffect(card, updater) {
             val tracked = isContentRefreshing

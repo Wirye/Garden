@@ -1,5 +1,6 @@
 package com.example.garden.ui.screens
 
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
@@ -354,6 +355,8 @@ private fun LayerContent(
                     if (data.id.isLocalId()) {
                         val card =
                             mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Anime
+
+                        Log.e("DASDAS", "data = ${data.id}   card = ${card?.id}")
 
                         if (card != null) {
                             layersViewModel.openLayer(

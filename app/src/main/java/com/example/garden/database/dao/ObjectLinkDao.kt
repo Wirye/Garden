@@ -33,20 +33,34 @@ interface ObjectLinkDao {
 
     // Все связанные объекты (в обе стороны)
     @Query("""
-        SELECT o.* FROM objectData o
-        WHERE o.id IN (
-            SELECT targetId FROM object_links WHERE objectId = :id
-            UNION
-            SELECT objectId FROM object_links WHERE targetId = :id
-        )
-    """)
+    SELECT o.* FROM objectData o
+    WHERE o.id != :id
+      AND o.id IN (
+          SELECT COALESCE(
+              (SELECT targetId FROM object_links WHERE objectId = :id LIMIT 1), :id
+          )
+          UNION
+          SELECT l.objectId FROM object_links l
+          WHERE l.targetId = COALESCE(
+              (SELECT targetId FROM object_links WHERE objectId = :id LIMIT 1), :id
+          )
+      )
+""")
     fun getRelatedObjects(id: Long): Flow<List<ObjectEntity>>
 
     @Query("""
-        SELECT targetId FROM object_links WHERE objectId = :id
+    SELECT rid FROM (
+        SELECT COALESCE(
+            (SELECT targetId FROM object_links WHERE objectId = :id LIMIT 1), :id
+        ) AS rid
         UNION
-        SELECT objectId FROM object_links WHERE targetId = :id
-    """)
+        SELECT l.objectId FROM object_links l
+        WHERE l.targetId = COALESCE(
+            (SELECT targetId FROM object_links WHERE objectId = :id LIMIT 1), :id
+        )
+    )
+    WHERE rid != :id
+""")
     fun getRelatedObjectIds(id: Long): Flow<List<Long>>
 
     // Валидные: на них ссылаются, а сами они ни на кого не ссылаются
