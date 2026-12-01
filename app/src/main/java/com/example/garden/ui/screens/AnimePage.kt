@@ -260,10 +260,6 @@ fun AnimePage(
             }
         }
 
-        LaunchedEffect(episodes) {
-            Log.e("EP", "$episodes")
-        }
-
         suspend fun updateFavourite(newValue: Boolean) {
             isInFavourite = isInFavourite.copy(first = newValue)
             if (card.anilibriaCardId == null && layer.card.id.isLocalId() && layer.card.id.toLongId() != 0L && layer.card.id.toLongId() != -1L) {
@@ -300,21 +296,13 @@ fun AnimePage(
                 )
             }.filterIsInstance<ObjectData.Card.Anime>()
 
-        val gr2 = (if (card.id.isLocalId()) objectLinksViewModel.getRelatedObjects(card.id.toLongId()) else flowOf(
-            emptyList()
-        )).collectAsStateWithLifecycle(emptyList()).value
-
-        LaunchedEffect(gr2) {
-            Log.e("GR2", "$gr2, ${card.id}")
-        }
-
         val comparedGroups by remember(groups, webGroupsObjects) {
             mutableStateOf(groups + if (webGroupsObjects is ListState.Loaded) (webGroupsObjects as ListState.Loaded).episodes.filter {
                 it.anilibriaCardId !in groups.map { card -> card.anilibriaCardId }.toSet()
             } else emptyList())
         }
 
-        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L)) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
+        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.isWebId() || (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L))) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
 
         LaunchedEffect(card, updater) {
             val tracked = isContentRefreshing

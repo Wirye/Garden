@@ -1669,6 +1669,16 @@ fun CreateCardPage(
         val exceptionsList by objectLinksViewModel.getInvalidObjectsIds()
             .collectAsStateWithLifecycle(emptyList())
 
+        LaunchedEffect(linkTargetObjId) {
+            if (linkTargetObjId != -1L) {
+                stateViewModel.update {
+                    copy(
+                        linkTargetObjId = linkTargetObjId
+                    )
+                }
+            }
+        }
+
         if (isLinkSheetVisible) {
             CardChoice(
                 searchViewModel = searchViewModel,
