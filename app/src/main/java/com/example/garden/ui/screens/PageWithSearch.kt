@@ -192,7 +192,7 @@ fun PageWithSearch(
             .map { it to context.displayName(it) }
             .sortedWith { a, b -> naturalCompare(a.second, b.second) }
             .map { ImageData.Device(it.first.toString()) }
-        inputList.addPageImages(images, language)
+        inputList.addPageImages(images, language, "")
     }
 
     val onAddItem: () -> Unit = {
@@ -519,7 +519,8 @@ fun PageWithSearch(
                                             inputList.setPageImage(
                                                 item.id,
                                                 language,
-                                                image
+                                                image,
+                                                ""
                                             )
                                         },
                                         onDelete = { inputList.removeAll { it.id == item.id } },

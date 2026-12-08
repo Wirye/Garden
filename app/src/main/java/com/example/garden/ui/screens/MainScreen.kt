@@ -1,6 +1,5 @@
 package com.example.garden.ui.screens
 
-import android.util.Log
 import android.view.WindowManager
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
@@ -356,8 +355,6 @@ private fun LayerContent(
                         val card =
                             mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Anime
 
-                        Log.e("DASDAS", "data = ${data.id}   card = ${card?.id}")
-
                         if (card != null) {
                             layersViewModel.openLayer(
                                 Layer.AnimePage(
@@ -376,6 +373,34 @@ private fun LayerContent(
                             Layer.AnimePage(
                                 card = card,
                                 uiState = AnimePageUiState.Episodes
+                            )
+                        )
+                    }
+                }
+
+                is ObjectData.Card.Manga -> {
+                    if (data.id.isLocalId()) {
+                        val card =
+                            mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Manga
+
+                        if (card != null) {
+                            layersViewModel.openLayer(
+                                Layer.MangaPage(
+                                    card = card,
+                                    uiState = MangaPageUiState.Chapters
+                                )
+                            )
+                        }
+                    } else {
+                        val card =
+                            if (data.mangadexCardId == null) data else mainViewModel.getCardByMangaDexCardId(
+                                data.mangadexCardId
+                            ) ?: data
+
+                        layersViewModel.openLayer(
+                            Layer.MangaPage(
+                                card = card,
+                                uiState = MangaPageUiState.Chapters
                             )
                         )
                     }
@@ -828,6 +853,39 @@ private fun LayerContent(
                         onClose = closeLayer
                     )
                 }
+
+                is Layer.MangaPage -> MangaPage(
+                    layer = layer,
+                    mainViewModel = mainViewModel,
+                    resultSenderViewModel = resultSenderViewModel,
+                    objectLinksViewModel = objectLinksViewModel,
+                    closePage = { closeLayer() },
+                    onOpenChapter = { chapters, start, key ->
+                        layersViewModel.openLayer(Layer.MangaReader(
+                            chapters = chapters,
+                            title = layer.card.name,
+                            cardId = (layer.card.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0 }) ?: -1L,
+                            startChapterPosition = start,
+                            lastTranslation = layer.card.lastTranslation,
+                            resultKey = key,
+                            mangaDexCardId = layer.card.mangadexCardId
+                        ))
+                    },
+                    onOpenCard = { openCard(it) },
+                )
+
+                is Layer.MangaReader -> MangaReaderScreen(
+                    chapters = layer.chapters,
+                    title = layer.title,
+                    id = layer.id,
+                    closeLayer = {
+                        resultSenderViewModel.sendResult(layer.resultKey, Unit) // как при закрытии плеера
+                        closeLayer()
+                    },
+                    mainViewModel = mainViewModel,
+                    startChapterPosition = layer.startChapterPosition,
+                    lastTranslation = layer.lastTranslation,
+                )
             }
         }
     }

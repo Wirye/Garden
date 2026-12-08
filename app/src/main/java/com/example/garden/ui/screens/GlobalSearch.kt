@@ -150,6 +150,19 @@ fun GlobalSearch(
 
         val aniLibertySearchCarouselName = stringResource(R.string.AniLibria)
 
+        val mangaDexSearchState =
+            searchViewModel.mangaDexSearchFlow.collectAsStateWithLifecycle(initialValue = ListSearchState.Loading)
+
+        val mangaDexSearch = remember(mangaDexSearchState.value) {
+            if (mangaDexSearchState.value is ListSearchState.Success) {
+                (mangaDexSearchState.value as ListSearchState.Success).items
+            } else {
+                emptyList()
+            }
+        }
+
+        val mangaDexSearchCarouselName = stringResource(R.string.MangaDex)
+
         val musicSearch = remember {
             mutableStateOf<List<ObjectEntity>>(emptyList())
         }
@@ -159,12 +172,14 @@ fun GlobalSearch(
         val order = remember(
             localBDSearch,
             aniLibertySearch,
-            musicSearch.value
+            musicSearch.value,
+            mangaDexSearch
         ) {
             listOf(
                 Pair(localBDSearch, localBDSearchCarouselName),
                 Pair(aniLibertySearch, aniLibertySearchCarouselName),
-                Pair(musicSearch.value, musicSearchCarouselName)
+                Pair(musicSearch.value, musicSearchCarouselName),
+                Pair(mangaDexSearch, mangaDexSearchCarouselName)
             ).sortedByDescending { it.first.size }
         }
 

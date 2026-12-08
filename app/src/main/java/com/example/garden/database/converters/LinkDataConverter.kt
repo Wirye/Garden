@@ -13,6 +13,7 @@ class LinkDataConverter {
             is LinkData.Device -> "device:${link.path}"
             is LinkData.Url -> "url:${link.url}"
             is LinkData.AniLibriaEpisode -> "anilibriaepisode:${link.id}"
+            is LinkData.MangaDexChapter -> "mangadexchapter:${link.id}"
             LinkData.Self -> "self"
             LinkData.None -> "none"
         }
@@ -32,6 +33,7 @@ class LinkDataConverter {
             "self" -> LinkData.Self
             "none" -> LinkData.None
             "anilibriaepisode" -> LinkData.AniLibriaEpisode(data)
+            "mangadexchapter" -> LinkData.MangaDexChapter(data)
             else -> LinkData.None
         }
     }

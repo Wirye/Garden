@@ -30,7 +30,7 @@ import com.example.garden.database.entities.WebObjectEntity
         WebObjectEntity::class,
     ],
     views = [ResolvedObjectEntity::class],
-    version = 45,
+    version = 48,
     exportSchema = false
 )
 @TypeConverters(

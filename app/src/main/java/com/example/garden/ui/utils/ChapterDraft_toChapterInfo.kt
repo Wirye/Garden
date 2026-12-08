@@ -11,7 +11,7 @@ fun ChapterDraft.toChapterInfo() = ChapterInfo(
     pages = pages.mapIndexed { index, page ->
         ChapterPageInfo(
             position = index,
-            variants = page.variants.map { ChapterPageVariant(language = it.language, content = it.content) }
+            variants = page.variants.map { ChapterPageVariant(language = it.language, group = it.group, content = it.content) }
         )
     }
 )

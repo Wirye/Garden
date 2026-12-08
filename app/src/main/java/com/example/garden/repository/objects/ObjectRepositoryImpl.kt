@@ -252,6 +252,8 @@ class ObjectRepositoryImpl(
 
     override suspend fun getCardByAniLibriaCardId(anilibriaCardId: Long): ObjectEntity? = dao.getCardByAniLibriaCardId(anilibriaCardId)
 
+    override suspend fun getCardByMangaDexCardId(mangaDexCardId: String): ObjectEntity? = dao.getCardByMangaDexCardId(mangaDexCardId)
+
     override suspend fun updateCardsPositions(cards: List<ObjectData.Card>) {
         db.withTransaction {
             cards.forEach { card ->

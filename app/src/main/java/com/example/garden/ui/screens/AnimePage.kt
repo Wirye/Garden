@@ -215,9 +215,9 @@ fun AnimePage(
                 .collectAsStateWithLifecycle(initialValue = null).value)
         else null
 
-    val card= entity?.info?.injectLocalObjectEntityData(entity) as? ObjectData.Card.Anime
+    val card= (entity?.info?.injectLocalObjectEntityData(entity) as? ObjectData.Card.Anime) ?: layer.card
 
-    val genre = remember(card) { mutableStateOf(card?.genre ?: emptyList()) }
+    val genre = remember(card) { mutableStateOf(card.genre) }
 
     if (layer.card.id.isWebId() && layer.card.anilibriaCardId != null) {
         LaunchedEffect(layer.card, updater) {
@@ -240,850 +240,841 @@ fun AnimePage(
         }
     }
 
-    if (card != null) {
-        var episodes by remember(card) { mutableStateOf<ListState<EpisodeInfo>>(ListState.Loading()) }
-        val continueWith by remember(episodes) { mutableStateOf(episodes.continueWith()) }
+    var episodes by remember(card) { mutableStateOf<ListState<EpisodeInfo>>(ListState.Loading()) }
+    val continueWith by remember(episodes) { mutableStateOf(episodes.continueWith()) }
 
-        var isInFavourite by remember(Unit) { mutableStateOf(Pair(false, false)) }
+    var isInFavourite by remember(Unit) { mutableStateOf(Pair(false, false)) }
 
-        LaunchedEffect(card, updater) {
-            if (card.anilibriaCardId == null) {
-                isInFavourite = Pair(card.favourite, true)
+    LaunchedEffect(card, updater) {
+        if (card.anilibriaCardId == null) {
+            isInFavourite = Pair(card.favourite, true)
+        } else {
+            coroutineScope.launch {
+                withTimeout(10.seconds) {
+                    AniLibriaClient.account.favorites.getIdsOfFavoriteReleases()
+                }.onSuccess {
+                    isInFavourite = Pair(it.contains(card.anilibriaCardId), true)
+                }
+            }
+        }
+    }
+
+    suspend fun updateFavourite(newValue: Boolean) {
+        isInFavourite = isInFavourite.copy(first = newValue)
+        if (card.anilibriaCardId == null && layer.card.id.isLocalId() && layer.card.id.toLongId() != 0L && layer.card.id.toLongId() != -1L) {
+            mainViewModel.updateFavourite(layer.card.id.toLongId(), newValue)
+        } else if (card.anilibriaCardId != null) {
+            if (newValue) {
+                AniLibriaClient.account.favorites.addReleaseToFavorites(card.anilibriaCardId)
             } else {
-                coroutineScope.launch {
-                    withTimeout(10.seconds) {
-                        AniLibriaClient.account.favorites.getIdsOfFavoriteReleases()
-                    }.onSuccess {
-                        isInFavourite = Pair(it.contains(card.anilibriaCardId), true)
-                    }
-                }
+                AniLibriaClient.account.favorites.removeReleaseFromFavorites(card.anilibriaCardId)
             }
         }
+    }
 
-        suspend fun updateFavourite(newValue: Boolean) {
-            isInFavourite = isInFavourite.copy(first = newValue)
-            if (card.anilibriaCardId == null && layer.card.id.isLocalId() && layer.card.id.toLongId() != 0L && layer.card.id.toLongId() != -1L) {
-                mainViewModel.updateFavourite(layer.card.id.toLongId(), newValue)
-            } else if (card.anilibriaCardId != null) {
-                if (newValue) {
-                    AniLibriaClient.account.favorites.addReleaseToFavorites(card.anilibriaCardId)
-                } else {
-                    AniLibriaClient.account.favorites.removeReleaseFromFavorites(card.anilibriaCardId)
-                }
+    val onFavorite: () -> Unit = {
+        if (isInFavourite.second) {
+            coroutineScope.launch {
+                updateFavourite(!isInFavourite.first)
             }
         }
+    }
 
-        val onFavorite: () -> Unit = {
-            if (isInFavourite.second) {
-                coroutineScope.launch {
-                    updateFavourite(!isInFavourite.first)
-                }
-            }
-        }
-
-        var uiState by remember(layer) { mutableStateOf(layer.uiState) }
-        var webGroupsObjects by remember(layer) {
-            mutableStateOf<ListState<ObjectData.Card.Anime>>(
-                ListState.Loading()
+    var uiState by remember(layer) { mutableStateOf(layer.uiState) }
+    var webGroupsObjects by remember(layer) {
+        mutableStateOf<ListState<ObjectData.Card.Anime>>(
+            ListState.Loading()
+        )
+    }
+    val groups =
+        (if (card.id.isLocalId()) objectLinksViewModel.getRelatedObjects(card.id.toLongId()) else flowOf(
+            emptyList()
+        )).collectAsStateWithLifecycle(emptyList()).value.map {
+            it.info.injectLocalObjectEntityData(
+                it
             )
-        }
-        val groups =
-            (if (card.id.isLocalId()) objectLinksViewModel.getRelatedObjects(card.id.toLongId()) else flowOf(
-                emptyList()
-            )).collectAsStateWithLifecycle(emptyList()).value.map {
-                it.info.injectLocalObjectEntityData(
-                    it
-                )
-            }.filterIsInstance<ObjectData.Card.Anime>()
+        }.filterIsInstance<ObjectData.Card.Anime>()
 
-        val comparedGroups by remember(groups, webGroupsObjects) {
-            mutableStateOf(groups + if (webGroupsObjects is ListState.Loaded) (webGroupsObjects as ListState.Loaded).episodes.filter {
-                it.anilibriaCardId !in groups.map { card -> card.anilibriaCardId }.toSet()
-            } else emptyList())
-        }
+    val comparedGroups by remember(groups, webGroupsObjects) {
+        mutableStateOf(groups + if (webGroupsObjects is ListState.Loaded) (webGroupsObjects as ListState.Loaded).episodes.filter {
+            it.anilibriaCardId !in groups.map { card -> card.anilibriaCardId }.toSet()
+        } else emptyList())
+    }
 
-        val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.isWebId() || (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L))) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
+    val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.isWebId() || (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L))) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
 
-        LaunchedEffect(card, updater) {
-            val tracked = isContentRefreshing
-            val loadJob = coroutineScope.launch {
-                if (card.anilibriaCardId != null) {
-                    val episodes = async {
-                        withTimeout(10.seconds) {
-                            AniLibriaClient.releases.getRelease(card.anilibriaCardId)
-                        }.onFailure {
-                            // при неудачном обновлении не затираем уже загруженный список
-                            if (episodes is ListState.Loading) {
-                                episodes = ListState.Loaded(card.episodesList.asReversed())
+    LaunchedEffect(card, updater) {
+        val tracked = isContentRefreshing
+        val loadJob = coroutineScope.launch {
+            if (card.anilibriaCardId != null) {
+                val episodes = async {
+                    withTimeout(10.seconds) {
+                        AniLibriaClient.releases.getRelease(card.anilibriaCardId)
+                    }.onFailure {
+                        // при неудачном обновлении не затираем уже загруженный список
+                        if (episodes is ListState.Loading) {
+                            episodes = ListState.Loaded(card.episodesList.asReversed())
+                        }
+                    }.onSuccess {
+                        val webEpisodes = it.episodes
+                        if (webEpisodes != null) {
+                            var newWebEpisodes: List<Triple<Float?, Boolean, Episode>> =
+                                emptyList()
+                            withTimeout(10.seconds) {
+                                AniLibriaClient.releases.getReleaseEpisodesUserWatchedTimecodes(
+                                    card.anilibriaCardId
+                                )
+                                    .onSuccess { timecodes ->
+                                        newWebEpisodes = webEpisodes.map { episode ->
+                                            Triple(
+                                                timecodes.firstOrNull { timeCode -> timeCode.episodeId == episode.episodeId }?.time,
+                                                (timecodes.firstOrNull { timeCode -> timeCode.episodeId == episode.episodeId }?.isWatched)
+                                                    ?: false,
+                                                episode
+                                            )
+                                        }
+                                    }
+                                    .onFailure {
+                                        newWebEpisodes = webEpisodes.map { episode ->
+                                            Triple(
+                                                0f,
+                                                false,
+                                                episode
+                                            )
+                                        }
+                                    }
                             }
-                        }.onSuccess {
-                            val webEpisodes = it.episodes
-                            if (webEpisodes != null) {
-                                var newWebEpisodes: List<Triple<Float?, Boolean, Episode>> =
-                                    emptyList()
-                                withTimeout(10.seconds) {
-                                    AniLibriaClient.releases.getReleaseEpisodesUserWatchedTimecodes(
-                                        card.anilibriaCardId
+                            val localEps = card.episodesList
+                            episodes =
+                                ListState.Loaded((newWebEpisodes.mapIndexed { index, episode ->
+                                    episode.third.toEpisodeInfo(
+                                        index + 1,
+                                        localEps,
+                                        watched = episode.second,
+                                        time = episode.first
                                     )
-                                        .onSuccess { timecodes ->
-                                            newWebEpisodes = webEpisodes.map { episode ->
-                                                Triple(
-                                                    timecodes.firstOrNull { timeCode -> timeCode.episodeId == episode.episodeId }?.time,
-                                                    (timecodes.firstOrNull { timeCode -> timeCode.episodeId == episode.episodeId }?.isWatched)
-                                                        ?: false,
-                                                    episode
-                                                )
-                                            }
-                                        }
-                                        .onFailure {
-                                            newWebEpisodes = webEpisodes.map { episode ->
-                                                Triple(
-                                                    0f,
-                                                    false,
-                                                    episode
-                                                )
-                                            }
-                                        }
-                                }
-                                val localEps = card.episodesList
-                                episodes =
-                                    ListState.Loaded((newWebEpisodes.mapIndexed { index, episode ->
-                                        episode.third.toEpisodeInfo(
-                                            index + 1,
-                                            localEps,
-                                            watched = episode.second,
-                                            time = episode.first
-                                        )
-                                    } + localEps.filter { ep -> ep.position > webEpisodes.size }
-                                        .sortedBy { ep -> ep.position }).asReversed())
-                            } else {
-                                episodes = ListState.Loaded(card.episodesList.asReversed())
-                            }
+                                } + localEps.filter { ep -> ep.position > webEpisodes.size }
+                                    .sortedBy { ep -> ep.position }).asReversed())
+                        } else {
+                            episodes = ListState.Loaded(card.episodesList.asReversed())
                         }
                     }
-
-                    val groups = async {
-                        withTimeout(10.seconds) {
-                            AniLibriaClient.releases.franchises.getFranchisesForRelease(card.anilibriaCardId)
-                        }.onFailure {
-                            if (webGroupsObjects is ListState.Loading) {
-                                webGroupsObjects = ListState.Loaded(emptyList())
-                            }
-                        }.onSuccess { franchises ->
-                            webGroupsObjects =
-                                ListState.Loaded(franchises.asSequence().mapNotNull { franchise ->
-                                    franchise.franchiseReleases?.map { frRelease -> frRelease.release }
-                                }.flatten().mapIndexed { index, title ->
-                                    title.toObjectEntity(
-                                        position = index, sourceType = EntitySourceType.Web
-                                    )
-                                }.map {
-                                    it.info.injectLocalObjectEntityData(it)
-                                }.filterIsInstance<ObjectData.Card.Anime>().toList())
-                        }
-                    }
-
-                    episodes.await()
-                    groups.await()
-                } else {
-                    episodes = ListState.Loaded(card.episodesList.asReversed())
-                    webGroupsObjects = ListState.Loaded(emptyList())
                 }
-            }
-            if (tracked) loadJob.invokeOnCompletion { isContentRefreshing = false }
-        }
 
-        var viewMode by remember { mutableStateOf(EpisodesViewMode.Grid) }
-        var isSearching by remember { mutableStateOf(false) }
-        var query by remember { mutableStateOf("") }
-        var isAboutOpened by remember { mutableStateOf(false) }
-        var isViewMenuOpened by remember { mutableStateOf(false) }
-        val gridState = rememberLazyGridState()
-        val pullState = rememberPullToRefreshState()
-        val searchFocus = remember { FocusRequester() }
+                val groups = async {
+                    withTimeout(10.seconds) {
+                        AniLibriaClient.releases.franchises.getFranchisesForRelease(card.anilibriaCardId)
+                    }.onFailure {
+                        if (webGroupsObjects is ListState.Loading) {
+                            webGroupsObjects = ListState.Loaded(emptyList())
+                        }
+                    }.onSuccess { franchises ->
+                        webGroupsObjects =
+                            ListState.Loaded(franchises.asSequence().mapNotNull { franchise ->
+                                franchise.franchiseReleases?.map { frRelease -> frRelease.release }
+                            }.flatten().mapIndexed { index, title ->
+                                title.toObjectEntity(
+                                    position = index, sourceType = EntitySourceType.Web
+                                )
+                            }.map {
+                                it.info.injectLocalObjectEntityData(it)
+                            }.filterIsInstance<ObjectData.Card.Anime>().toList())
+                    }
+                }
 
-        val width = MaterialTheme.windowInfo.widthDp
-        val spacing = MaterialTheme.spacing.medium
-        val horizontal = MaterialTheme.spacing.screenHorizontal
-        val windowWidthClass = MaterialTheme.windowSizeClass.widthSizeClass
-        val windowHeightClass = MaterialTheme.windowSizeClass.heightSizeClass
-        val minInputWidth = 200.dp
-        val maxInputWidth = 400.dp
-
-        val bannerWidth = remember(windowWidthClass, windowHeightClass, spacing, width) {
-            if (width - windowWidthClass.getLargeCardWidth(width) - spacing - minInputWidth >= 0.dp &&
-                windowWidthClass != WindowWidthSizeClass.Compact &&
-                windowHeightClass != WindowHeightSizeClass.Compact
-            ) {
-                windowWidthClass.getLargeCardWidth(width)
-            } else if (width - CardSize.MEDIUM.getCardWidth(
-                    windowWidthClass.getLargeCardWidth(width)
-                ) - spacing - minInputWidth >= 0.dp
-            ) {
-                CardSize.MEDIUM.getCardWidth(windowWidthClass.getLargeCardWidth(width))
+                episodes.await()
+                groups.await()
             } else {
-                CardSize.SMALL.getCardWidth(windowWidthClass.getLargeCardWidth(width))
+                episodes = ListState.Loaded(card.episodesList.asReversed())
+                webGroupsObjects = ListState.Loaded(emptyList())
             }
         }
+        if (tracked) loadJob.invokeOnCompletion { isContentRefreshing = false }
+    }
 
-        val isBannerIsSingle = remember(
-            bannerWidth,
-            spacing,
-            width
-        ) { width - bannerWidth - spacing - minInputWidth < 0.dp }
+    var viewMode by remember { mutableStateOf(EpisodesViewMode.Grid) }
+    var isSearching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var isAboutOpened by remember { mutableStateOf(false) }
+    var isViewMenuOpened by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+    val pullState = rememberPullToRefreshState()
+    val searchFocus = remember { FocusRequester() }
 
-        val bannerHeight = bannerWidth * 1.5f
-        val contentWidth = width - horizontal * 2 - leftInset - rightInset
-        val isListLike = uiState == AnimePageUiState.Linked || viewMode == EpisodesViewMode.List
-        val itemWidth = if (isListLike) CardSize.MEDIUM.toDp(
-            maxCardWidth = contentWidth,
-            cardType = ElementType.AnimeCard,
-            windowWidthSizeClass = windowWidthClass
-        ).width.coerceAtMost(contentWidth) else EpisodeMinWidth
-        val columns =
-            ((contentWidth + spacing) / (itemWidth + spacing)).toInt().coerceIn(1, MaxColumns)
+    val width = MaterialTheme.windowInfo.widthDp
+    val spacing = MaterialTheme.spacing.medium
+    val horizontal = MaterialTheme.spacing.screenHorizontal
+    val windowWidthClass = MaterialTheme.windowSizeClass.widthSizeClass
+    val windowHeightClass = MaterialTheme.windowSizeClass.heightSizeClass
+    val minInputWidth = 200.dp
+    val maxInputWidth = 400.dp
 
-        val visibleGroups = remember(finalGroups, query, uiState) {
-            if (uiState != AnimePageUiState.Linked || query.isBlank()) finalGroups
-            else {
-                val names = searchInList(finalGroups.map { it.name }, query, 70).toSet()
-                finalGroups.filter { it.name in names }
-            }
+    val bannerWidth = remember(windowWidthClass, windowHeightClass, spacing, width) {
+        if (width - windowWidthClass.getLargeCardWidth(width) - spacing - minInputWidth >= 0.dp &&
+            windowWidthClass != WindowWidthSizeClass.Compact &&
+            windowHeightClass != WindowHeightSizeClass.Compact
+        ) {
+            windowWidthClass.getLargeCardWidth(width)
+        } else if (width - CardSize.MEDIUM.getCardWidth(
+                windowWidthClass.getLargeCardWidth(width)
+            ) - spacing - minInputWidth >= 0.dp
+        ) {
+            CardSize.MEDIUM.getCardWidth(windowWidthClass.getLargeCardWidth(width))
+        } else {
+            CardSize.SMALL.getCardWidth(windowWidthClass.getLargeCardWidth(width))
         }
+    }
 
-        val accents = rememberAccentColors(card.image)
-        val firstBlob by animateColorAsState(
-            accents.getOrNull(0) ?: MaterialTheme.colorScheme.primary
-        )
-        val secondBlob by animateColorAsState(
-            accents.getOrNull(1) ?: MaterialTheme.colorScheme.tertiary
-        )
+    val isBannerIsSingle = remember(
+        bannerWidth,
+        spacing,
+        width
+    ) { width - bannerWidth - spacing - minInputWidth < 0.dp }
 
-        LaunchedEffect(isSearching) {
-            if (isSearching) searchFocus.requestFocus()
+    val bannerHeight = bannerWidth * 1.5f
+    val contentWidth = width - horizontal * 2 - leftInset - rightInset
+    val isListLike = uiState == AnimePageUiState.Linked || viewMode == EpisodesViewMode.List
+    val itemWidth = if (isListLike) CardSize.MEDIUM.toDp(
+        maxCardWidth = contentWidth,
+        cardType = ElementType.AnimeCard,
+        windowWidthSizeClass = windowWidthClass
+    ).width.coerceAtMost(contentWidth) else EpisodeMinWidth
+    val columns =
+        ((contentWidth + spacing) / (itemWidth + spacing)).toInt().coerceIn(1, MaxColumns)
+
+    val visibleGroups = remember(finalGroups, query, uiState) {
+        if (uiState != AnimePageUiState.Linked || query.isBlank()) finalGroups
+        else {
+            val names = searchInList(finalGroups.map { it.name }, query, 70).toSet()
+            finalGroups.filter { it.name in names }
         }
+    }
 
-        LaunchedEffect(query) {
-            if (uiState != AnimePageUiState.Episodes) return@LaunchedEffect
-            val loaded = episodes as? ListState.Loaded ?: return@LaunchedEffect
-            val number = query.toIntOrNull() ?: return@LaunchedEffect
-            val index = loaded.episodes.indexOfFirst { it.position == number }
-            if (index >= 0) gridState.animateScrollToItem(HeaderItemsCount + index)
-        }
+    val accents = rememberAccentColors(card.image)
+    val firstBlob by animateColorAsState(
+        accents.getOrNull(0) ?: MaterialTheme.colorScheme.primary
+    )
+    val secondBlob by animateColorAsState(
+        accents.getOrNull(1) ?: MaterialTheme.colorScheme.tertiary
+    )
 
+    LaunchedEffect(isSearching) {
+        if (isSearching) searchFocus.requestFocus()
+    }
+
+    LaunchedEffect(query) {
+        if (uiState != AnimePageUiState.Episodes) return@LaunchedEffect
+        val loaded = episodes as? ListState.Loaded ?: return@LaunchedEffect
+        val number = query.toIntOrNull() ?: return@LaunchedEffect
+        val index = loaded.episodes.indexOfFirst { it.position == number }
+        if (index >= 0) gridState.animateScrollToItem(HeaderItemsCount + index)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .blockGestures()
+            .clearFocus(focusManager)
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .blockGestures()
-                .clearFocus(focusManager)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf(firstBlob.copy(alpha = 0.35f), Color.Transparent),
-                                center = Offset(size.width * 0.1f, size.height * 0.05f),
-                                radius = size.maxDimension * 0.6f
-                            )
+                .drawBehind {
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(firstBlob.copy(alpha = 0.35f), Color.Transparent),
+                            center = Offset(size.width * 0.1f, size.height * 0.05f),
+                            radius = size.maxDimension * 0.6f
                         )
-                        drawRect(
-                            Brush.radialGradient(
-                                listOf(secondBlob.copy(alpha = 0.25f), Color.Transparent),
-                                center = Offset(size.width * 0.95f, size.height * 0.4f),
-                                radius = size.maxDimension * 0.5f
-                            )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(secondBlob.copy(alpha = 0.25f), Color.Transparent),
+                            center = Offset(size.width * 0.95f, size.height * 0.4f),
+                            radius = size.maxDimension * 0.5f
+                        )
+                    )
+                }
+        )
+
+        val banner: @Composable () -> Unit = {
+            AppAsyncImage(
+                imageData = card.image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(bannerWidth)
+                    .aspectRatio(2f / 3f)
+                    .clip(MaterialTheme.shapes.large)
+            )
+        }
+
+        val info: @Composable (modifier: Modifier, genreModifier: Modifier) -> Unit =
+            { modifier, genreModifier ->
+                Column(
+                    modifier,
+                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+                ) {
+                    Column {
+                        Text(
+                            text = card.name.ifEmpty { stringResource(R.string.withoutName) },
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Text(
+                            text = listOf(card.author).formatAuthors()
+                                .ifEmpty { stringResource(R.string.studioIsUnknown) },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-            )
 
-            val banner: @Composable () -> Unit = {
-                AppAsyncImage(
-                    imageData = card.image,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .width(bannerWidth)
-                        .aspectRatio(2f / 3f)
-                        .clip(MaterialTheme.shapes.large)
+                    val chips = genre.value
+
+                    if (chips.isNotEmpty()) {
+                        FlowRow(
+                            modifier = genreModifier
+                                .heightIn(min = 32.dp),
+                            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+                            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+                            maxLines = 2
+                        ) {
+                            chips.forEachIndexed { _, genre ->
+                                val color = Color(genre.colorHex.toColorInt())
+                                val text = when (genre) {
+                                    is GenreAge -> (genre.age ?: 0).toString() + "+"
+                                    is GenreYear -> (genre.year ?: 2026).toString()
+                                    is GenreSezon -> stringResource(
+                                        (genre.sezon ?: YearSezon.WINTER).displayNameId
+                                    )
+
+                                    is GenreEpisodes -> (if (episodes is ListState.Loaded) (episodes as ListState.Loaded<*>).episodes.size else 0).toString()
+                                    else -> stringResource(genre.displayNameId)
+                                }
+
+                                Text(
+                                    text = text,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = color,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .border(
+                                            MaterialTheme.dimens.strokeThin,
+                                            color,
+                                            MaterialTheme.shapes.small
+                                        )
+                                        .padding(
+                                            horizontal = MaterialTheme.spacing.medium,
+                                            vertical = MaterialTheme.spacing.small
+                                        )
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                tick()
+                                val eps = episodes
+                                if (eps is ListState.Loaded && continueWith.first != -1) {
+                                    val key = ResultKeys.getEpisodesPlayerClosedKey()
+                                    playerClosedKey = key
+                                    onOpenEpisode(eps.episodes, continueWith.first, key)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (continueWith.second) MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    0.38f
+                                ) else LocalCustomColors.current.closeButton,
+                                contentColor = if (continueWith.second) MaterialTheme.colorScheme.onSurfaceVariant else LocalCustomColors.current.onCloseButton
+                            )
+                        ) {
+                            Icon(
+                                imageVector = PlayArrowFilledIco,
+                                contentDescription = null,
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
+                            )
+                            Text(
+                                text = stringResource(if (continueWith.second) R.string.startWithFirstEpisode else R.string.continueWatching),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = ButtonDefaults.IconSpacing)
+                            )
+                        }
+
+                        FilledTonalIconButton(
+                            onClick = {
+                                tick()
+                                onFavorite()
+                            },
+                            colors = IconButtonDefaults.iconButtonColors().copy(
+                                containerColor = if (isInFavourite.first && isInFavourite.second) LocalCustomColors.current.closeButton else MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    0.38f
+                                ),
+                                contentColor = if (isInFavourite.first && isInFavourite.second) LocalCustomColors.current.onCloseButton else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            Icon(
+                                modifier = Modifier.size(MaterialTheme.dimens.iconMedium),
+                                imageVector = StarIco,
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                }
+            }
+
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier
+                .fillMaxSize()
+                .pullToRefresh(
+                    isRefreshing = isRefreshing,
+                    state = pullState,
+                    // у локальных карточек нечего обновлять из сети
+                    enabled = card.anilibriaCardId != null,
+                    onRefresh = {
+                        tick()
+                        isInfoRefreshing = true
+                        isContentRefreshing = true
+                        updater = !updater
+                    }
+                ),
+            contentPadding = PaddingValues(
+                start = horizontal + leftInset,
+                end = horizontal + rightInset,
+                top = topInset + horizontal + MaterialTheme.spacing.extraLarge,
+                bottom = bottomInset + horizontal
+            ),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(spacing)
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                if (isBannerIsSingle) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(spacing),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        banner()
+                        info(
+                            Modifier
+                                .fillMaxWidth(),
+                            Modifier
+                        )
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                        banner()
+                        info(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .widthIn(minInputWidth, maxInputWidth)
+                                .heightIn(max = bannerHeight),
+                            Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
+            }
+
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    text = card.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            val info: @Composable (modifier: Modifier, genreModifier: Modifier) -> Unit =
-                { modifier, genreModifier ->
-                    Column(
-                        modifier,
-                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .visible(!isSearching),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = card.name.ifEmpty { stringResource(R.string.withoutName) },
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Text(
-                                text = listOf(card.author).formatAuthors()
-                                    .ifEmpty { stringResource(R.string.studioIsUnknown) },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        val chips = genre.value
-
-                        if (chips.isNotEmpty()) {
-                            FlowRow(
-                                modifier = genreModifier
-                                    .heightIn(min = 32.dp),
-                                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
-                                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
-                                maxLines = 2
-                            ) {
-                                chips.forEachIndexed { _, genre ->
-                                    val color = Color(genre.colorHex.toColorInt())
-                                    val text = when (genre) {
-                                        is GenreAge -> (genre.age ?: 0).toString() + "+"
-                                        is GenreYear -> (genre.year ?: 2026).toString()
-                                        is GenreSezon -> stringResource(
-                                            (genre.sezon ?: YearSezon.WINTER).displayNameId
-                                        )
-
-                                        is GenreEpisodes -> (if (episodes is ListState.Loaded) (episodes as ListState.Loaded<*>).episodes.size else 0).toString()
-                                        else -> stringResource(genre.displayNameId)
-                                    }
-
+                        Column(Modifier.weight(1f)) {
+                            Row(Modifier.fillMaxWidth()) {
+                                listOf(
+                                    AnimePageUiState.Episodes to R.string.episodes,
+                                    AnimePageUiState.Linked to R.string.seasons
+                                ).forEach { (state, label) ->
                                     Text(
-                                        text = text,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = color,
-                                        maxLines = 1,
+                                        text = stringResource(label),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (uiState == state) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onBackground,
+                                        textAlign = TextAlign.Center,
                                         modifier = Modifier
-                                            .border(
-                                                MaterialTheme.dimens.strokeThin,
-                                                color,
-                                                MaterialTheme.shapes.small
-                                            )
-                                            .padding(
-                                                horizontal = MaterialTheme.spacing.medium,
-                                                vertical = MaterialTheme.spacing.small
-                                            )
+                                            .weight(1f)
+                                            .clip(MaterialTheme.shapes.small)
+                                            .clickable {
+                                                tick()
+                                                query = ""
+                                                uiState = state
+                                            }
+                                            .padding(vertical = 12.dp)
                                     )
                                 }
                             }
-                        }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = {
-                                    tick()
-                                    val eps = episodes
-                                    if (eps is ListState.Loaded && continueWith.first != -1) {
-                                        val key = ResultKeys.getEpisodesPlayerClosedKey()
-                                        playerClosedKey = key
-                                        onOpenEpisode(eps.episodes, continueWith.first, key)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (continueWith.second) MaterialTheme.colorScheme.surfaceVariant.copy(
-                                        0.38f
-                                    ) else LocalCustomColors.current.closeButton,
-                                    contentColor = if (continueWith.second) MaterialTheme.colorScheme.onSurfaceVariant else LocalCustomColors.current.onCloseButton
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = PlayArrowFilledIco,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(ButtonDefaults.IconSize)
-                                )
-                                Text(
-                                    text = stringResource(if (continueWith.second) R.string.startWithFirstEpisode else R.string.continueWatching),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(start = ButtonDefaults.IconSpacing)
-                                )
-                            }
-
-                            FilledTonalIconButton(
-                                onClick = {
-                                    tick()
-                                    onFavorite()
-                                },
-                                colors = IconButtonDefaults.iconButtonColors().copy(
-                                    containerColor = if (isInFavourite.first && isInFavourite.second) LocalCustomColors.current.closeButton else MaterialTheme.colorScheme.surfaceVariant.copy(
-                                        0.38f
-                                    ),
-                                    contentColor = if (isInFavourite.first && isInFavourite.second) LocalCustomColors.current.onCloseButton else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                Icon(
-                                    modifier = Modifier.size(MaterialTheme.dimens.iconMedium),
-                                    imageVector = StarIco,
-                                    contentDescription = null,
-                                )
-                            }
-                        }
-                    }
-                }
-
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Fixed(columns),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pullToRefresh(
-                        isRefreshing = isRefreshing,
-                        state = pullState,
-                        // у локальных карточек нечего обновлять из сети
-                        enabled = card.anilibriaCardId != null,
-                        onRefresh = {
-                            tick()
-                            isInfoRefreshing = true
-                            isContentRefreshing = true
-                            updater = !updater
-                        }
-                    ),
-                contentPadding = PaddingValues(
-                    start = horizontal + leftInset,
-                    end = horizontal + rightInset,
-                    top = topInset + horizontal + MaterialTheme.spacing.extraLarge,
-                    bottom = bottomInset + horizontal
-                ),
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalArrangement = Arrangement.spacedBy(spacing)
-            ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    if (isBannerIsSingle) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(spacing),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            banner()
-                            info(
-                                Modifier
-                                    .fillMaxWidth(),
-                                Modifier
+                            val bias by animateFloatAsState(
+                                targetValue = if (uiState == AnimePageUiState.Episodes) -1f else 1f,
                             )
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                            banner()
-                            info(
+                            Box(
                                 Modifier
-                                    .weight(1f, fill = false)
-                                    .widthIn(minInputWidth, maxInputWidth)
-                                    .heightIn(max = bannerHeight),
-                                Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
-                }
-
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = card.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth()) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .visible(!isSearching),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Row(Modifier.fillMaxWidth()) {
-                                    listOf(
-                                        AnimePageUiState.Episodes to R.string.episodes,
-                                        AnimePageUiState.Linked to R.string.seasons
-                                    ).forEach { (state, label) ->
-                                        Text(
-                                            text = stringResource(label),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = if (uiState == state) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onBackground,
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(MaterialTheme.shapes.small)
-                                                .clickable {
-                                                    tick()
-                                                    query = ""
-                                                    uiState = state
-                                                }
-                                                .padding(vertical = 12.dp)
-                                        )
-                                    }
-                                }
-
-                                val bias by animateFloatAsState(
-                                    targetValue = if (uiState == AnimePageUiState.Episodes) -1f else 1f,
-                                )
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            ) {
                                 Box(
                                     Modifier
-                                        .fillMaxWidth()
-                                        .height(4.dp)
+                                        .fillMaxWidth(0.5f)
+                                        .fillMaxHeight()
+                                        .align(BiasAlignment(bias, 0f))
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxWidth(0.5f)
-                                            .fillMaxHeight()
-                                            .align(BiasAlignment(bias, 0f))
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
-                                }
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
                             }
+                        }
 
+                        IconButton(onClick = {
+                            tick()
+                            isSearching = true
+                        }) {
+                            Icon(
+                                imageVector = SearchIco,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
+                            )
+                        }
+
+                        Box {
                             IconButton(onClick = {
                                 tick()
-                                isSearching = true
+                                isViewMenuOpened = true
                             }) {
                                 Icon(
-                                    imageVector = SearchIco,
+                                    imageVector = MoreVertIco,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onBackground,
                                     modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
                                 )
                             }
 
-                            Box {
-                                IconButton(onClick = {
-                                    tick()
-                                    isViewMenuOpened = true
-                                }) {
-                                    Icon(
-                                        imageVector = MoreVertIco,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
-                                    )
-                                }
-
-                                DropDownMenuWithBlur(
-                                    expanded = { isViewMenuOpened },
-                                    onDismissRequest = { isViewMenuOpened = false },
-                                    hazeState = LocalHazeLayers.current.mainScreen
-                                ) {
-                                    if (uiState == AnimePageUiState.Episodes) {
-                                        PopupMenuItem(
-                                            text = stringResource(
-                                                R.string.changeView
-                                            ),
-                                            textColor = MaterialTheme.colorScheme.onSurface,
-                                            onClick = {
-                                                tick()
-                                                viewMode =
-                                                    if (viewMode == EpisodesViewMode.Grid) EpisodesViewMode.List
-                                                    else EpisodesViewMode.Grid
-                                                isViewMenuOpened = false
-                                            },
-                                            icon = {}
-                                        )
-                                    } else {
-                                        PopupMenuItem(
-                                            text = stringResource(R.string.nothingIsHere),
-                                            textColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                                alpha = 0.38f
-                                            ),
-                                            onClick = {},
-                                            icon = {}
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (isSearching) {
-                            Row(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .blockGestures(),
-                                verticalAlignment = Alignment.CenterVertically
+                            DropDownMenuWithBlur(
+                                expanded = { isViewMenuOpened },
+                                onDismissRequest = { isViewMenuOpened = false },
+                                hazeState = LocalHazeLayers.current.mainScreen
                             ) {
-                                BasicTextField(
-                                    value = query,
-                                    onValueChange = {
-                                        query =
-                                            if (uiState == AnimePageUiState.Episodes) it.filter(Char::isDigit) else it
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .focusRequester(searchFocus),
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = if (uiState == AnimePageUiState.Episodes) KeyboardType.Number
-                                        else KeyboardType.Text,
-                                        imeAction = ImeAction.Search
-                                    ),
-                                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                                    decorationBox = { inner ->
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                                .padding(horizontal = 16.dp),
-                                            contentAlignment = Alignment.CenterStart
-                                        ) {
-                                            if (query.isEmpty()) {
-                                                Text(
-                                                    text = stringResource(
-                                                        if (uiState == AnimePageUiState.Episodes) R.string.searchByEpisodeNumber
-                                                        else R.string.searchByName
-                                                    ),
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                            inner()
-                                        }
-                                    }
-                                )
-                                IconButton(onClick = {
-                                    focusManager.clearFocus()
-                                    tick()
-                                    query = ""
-                                    isSearching = false
-                                }) {
-                                    Icon(
-                                        imageVector = CloseIco,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
+                                if (uiState == AnimePageUiState.Episodes) {
+                                    PopupMenuItem(
+                                        text = stringResource(
+                                            R.string.changeView
+                                        ),
+                                        textColor = MaterialTheme.colorScheme.onSurface,
+                                        onClick = {
+                                            tick()
+                                            viewMode =
+                                                if (viewMode == EpisodesViewMode.Grid) EpisodesViewMode.List
+                                                else EpisodesViewMode.Grid
+                                            isViewMenuOpened = false
+                                        },
+                                        icon = {}
+                                    )
+                                } else {
+                                    PopupMenuItem(
+                                        text = stringResource(R.string.nothingIsHere),
+                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = 0.38f
+                                        ),
+                                        onClick = {},
+                                        icon = {}
                                     )
                                 }
                             }
                         }
                     }
-                }
 
-                if (uiState == AnimePageUiState.Episodes) {
-                    when (val state = episodes) {
-                        is ListState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(
+                    if (isSearching) {
+                        Row(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .blockGestures(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = {
+                                    query =
+                                        if (uiState == AnimePageUiState.Episodes) it.filter(Char::isDigit) else it
+                                },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = MaterialTheme.spacing.extraLarge),
-                                contentAlignment = Alignment.Center
-                            ) { ShapesLoadingIndicator() }
-                        }
-
-                        is ListState.Loaded -> if (viewMode == EpisodesViewMode.Grid) {
-                            items(state.episodes) { episode ->
-                                val preview = episode.preview
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(EpisodeAspectRatio)
-                                        .clip(MaterialTheme.shapes.large)
-                                        .clickable {
-                                            tick()
-                                            val key = ResultKeys.getEpisodesPlayerClosedKey()
-                                            playerClosedKey = key
-                                            onOpenEpisode(state.episodes, episode.position, key)
-                                        }
-                                ) {
-                                    AppAsyncImage(
-                                        imageData = preview,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .focusRequester(searchFocus),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = if (uiState == AnimePageUiState.Episodes) KeyboardType.Number
+                                    else KeyboardType.Text,
+                                    imeAction = ImeAction.Search
+                                ),
+                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                                decorationBox = { inner ->
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .blur(
-                                                radius = if (episode.watched) 0.dp else EpisodeUnwatchedBlurRadius
-                                            )
-                                    )
-
-                                    Column(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomStart)
-                                            .fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .padding(horizontal = 16.dp),
+                                        contentAlignment = Alignment.CenterStart
                                     ) {
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall)
-                                        ) {
+                                        if (query.isEmpty()) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (uiState == AnimePageUiState.Episodes) R.string.searchByEpisodeNumber
+                                                    else R.string.searchByName
+                                                ),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                }
+                            )
+                            IconButton(onClick = {
+                                focusManager.clearFocus()
+                                tick()
+                                query = ""
+                                isSearching = false
+                            }) {
+                                Icon(
+                                    imageVector = CloseIco,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (uiState == AnimePageUiState.Episodes) {
+                when (val state = episodes) {
+                    is ListState.Loading -> item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = MaterialTheme.spacing.extraLarge),
+                            contentAlignment = Alignment.Center
+                        ) { ShapesLoadingIndicator() }
+                    }
+
+                    is ListState.Loaded -> if (viewMode == EpisodesViewMode.Grid) {
+                        items(state.episodes) { episode ->
+                            val preview = episode.preview
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(EpisodeAspectRatio)
+                                    .clip(MaterialTheme.shapes.large)
+                                    .clickable {
+                                        tick()
+                                        val key = ResultKeys.getEpisodesPlayerClosedKey()
+                                        playerClosedKey = key
+                                        onOpenEpisode(state.episodes, episode.position, key)
+                                    }
+                            ) {
+                                AppAsyncImage(
+                                    imageData = preview,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .blur(
+                                            radius = if (episode.watched) 0.dp else EpisodeUnwatchedBlurRadius
+                                        )
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall)
+                                    ) {
+                                        StrokeText(
+                                            text = stringResource(R.string.Episode) + " ${episode.position}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(start = MaterialTheme.spacing.medium)
+                                        )
+
+                                        if (episode.name.isNotBlank()) {
                                             StrokeText(
-                                                text = stringResource(R.string.Episode) + " ${episode.position}",
+                                                text = episode.name,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 color = Color.White,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(start = MaterialTheme.spacing.medium)
                                             )
-
-                                            if (episode.name.isNotBlank()) {
-                                                StrokeText(
-                                                    text = episode.name,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(start = MaterialTheme.spacing.medium)
-                                                )
-                                            }
                                         }
-
-
-                                        CardWatchedProgressLine(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            progress = { if (episode.watched) 1f else episode.positionPr },
-                                        )
                                     }
+
+
+                                    CardWatchedProgressLine(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        progress = { if (episode.watched) 1f else episode.positionPr },
+                                    )
                                 }
                             }
-                        } else {
-                            items(state.episodes) { episode ->
-                                Box(
-                                    Modifier
-                                        .clip(MaterialTheme.shapes.medium)
-                                        .clickable {
-                                            tick()
-                                            val key = ResultKeys.getEpisodesPlayerClosedKey()
-                                            playerClosedKey = key
-                                            onOpenEpisode(state.episodes, episode.position, key)
-                                        }
-                                ) { EpisodePreview(episode) }
-                            }
                         }
-                    }
-                } else if (visibleGroups.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 32.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (webGroupsObjects is ListState.Loading) {
-                                ShapesLoadingIndicator()
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.nothingIsHere),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    } else {
+                        items(state.episodes) { episode ->
+                            Box(
+                                Modifier
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable {
+                                        tick()
+                                        val key = ResultKeys.getEpisodesPlayerClosedKey()
+                                        playerClosedKey = key
+                                        onOpenEpisode(state.episodes, episode.position, key)
+                                    }
+                            ) { EpisodePreview(episode) }
                         }
-                    }
-                } else {
-                    items(visibleGroups) { anime ->
-                        Box(
-                            Modifier
-                                .clip(MaterialTheme.shapes.medium)
-                                .clickable {
-                                    tick()
-                                    onOpenCard(anime)
-                                }
-                        ) { CardPreview(card = anime, isSupportDragging = false) }
                     }
                 }
-            }
-
-            ShapesPullToRefreshIndicator(
-                state = pullState,
-                isRefreshing = isRefreshing,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = topInset)
-            )
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(
-                        top = topInset + MaterialTheme.spacing.screenHorizontal,
-                        start = MaterialTheme.spacing.screenHorizontal + leftInset
-                    )
-            ) {
-                CloseButton(
-                    onClick = {
-                        focusManager.clearFocus()
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        closePage()
-                    }
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(
-                        top = topInset + MaterialTheme.spacing.screenHorizontal,
-                        end = MaterialTheme.spacing.screenHorizontal + rightInset
-                    )
-            ) {
-                val isExtraButtonsMenuOpened = remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = {
-                        focusManager.clearFocus()
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        isExtraButtonsMenuOpened.value = true
-                    }) {
-                        Icon(
-                            imageVector = MoreVertIco,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
-                        )
-                    }
-
-                    DropDownMenuWithBlur(
-                        expanded = { isExtraButtonsMenuOpened.value },
-                        onDismissRequest = { isExtraButtonsMenuOpened.value = false },
-                        hazeState = LocalHazeLayers.current.mainScreen
+            } else if (visibleGroups.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        PopupMenuItem(
-                            text = stringResource(R.string.AboutPage),
-                            textColor = MaterialTheme.colorScheme.onSurface,
-                            onClick = {
-                                tick()
-                                isExtraButtonsMenuOpened.value = false
-                                isAboutOpened = true
-                            },
-                            icon = {}
-                        )
+                        if (webGroupsObjects is ListState.Loading) {
+                            ShapesLoadingIndicator()
+                        } else {
+                            Text(
+                                text = stringResource(R.string.nothingIsHere),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
-            }
-
-            if (isAboutOpened) {
-                HelpDialog(
-                    title = stringResource(R.string.AboutPage),
-                    message = stringResource(R.string.animePageAbout),
-                    onDismiss = { isAboutOpened = false }
-                )
+            } else {
+                items(visibleGroups) { anime ->
+                    Box(
+                        Modifier
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable {
+                                tick()
+                                onOpenCard(anime)
+                            }
+                    ) { CardPreview(card = anime, isSupportDragging = false) }
+                }
             }
         }
-    } else {
+
+        ShapesPullToRefreshIndicator(
+            state = pullState,
+            isRefreshing = isRefreshing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topInset)
+        )
+
         Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(
+                    top = topInset + MaterialTheme.spacing.screenHorizontal,
+                    start = MaterialTheme.spacing.screenHorizontal + leftInset
+                )
         ) {
-            ShapesLoadingIndicator()
+            CloseButton(
+                onClick = {
+                    focusManager.clearFocus()
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    closePage()
+                }
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(
+                    top = topInset + MaterialTheme.spacing.screenHorizontal,
+                    end = MaterialTheme.spacing.screenHorizontal + rightInset
+                )
+        ) {
+            val isExtraButtonsMenuOpened = remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = {
+                    focusManager.clearFocus()
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    isExtraButtonsMenuOpened.value = true
+                }) {
+                    Icon(
+                        imageVector = MoreVertIco,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                    )
+                }
+
+                DropDownMenuWithBlur(
+                    expanded = { isExtraButtonsMenuOpened.value },
+                    onDismissRequest = { isExtraButtonsMenuOpened.value = false },
+                    hazeState = LocalHazeLayers.current.mainScreen
+                ) {
+                    PopupMenuItem(
+                        text = stringResource(R.string.AboutPage),
+                        textColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = {
+                            tick()
+                            isExtraButtonsMenuOpened.value = false
+                            isAboutOpened = true
+                        },
+                        icon = {}
+                    )
+                }
+            }
+        }
+
+        if (isAboutOpened) {
+            HelpDialog(
+                title = stringResource(R.string.AboutPage),
+                message = stringResource(R.string.animePageAbout),
+                onDismiss = { isAboutOpened = false }
+            )
         }
     }
 }
@@ -1145,7 +1136,7 @@ fun EpisodePreview(episode: EpisodeInfo) {
 }
 
 @Composable
-private fun rememberAccentColors(image: ImageData): List<Color> {
+fun rememberAccentColors(image: ImageData): List<Color> {
     val context = LocalContext.current
 
     return produceState(emptyList(), image) {

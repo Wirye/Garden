@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.example.garden.AniLibriaClient
+import com.example.garden.MangaDexClient
 import com.example.garden.database.entities.ArtistType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.EntitySourceType
@@ -16,6 +17,7 @@ import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.utils.search.buildFuzzyFtsQuery
 import com.example.garden.utils.toObjectEntity
 import com.github.wirye.anilibriakt.model.Title
+import com.github.wirye.mangaDexKt.model.Manga
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -189,6 +191,49 @@ class SearchViewModel(
             }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val mangaDexSearchFlow: Flow<ListSearchState> = globalSearchQuery
+        .flatMapLatest { (query, isEnabled) ->
+            val cleanQuery = query.trim()
+            if (isEnabled && cleanQuery.length >= 3) {
+                flow<ListSearchState> {
+                    emit(ListSearchState.Loading)
+
+                    delay(1500.milliseconds)
+
+                    try {
+                        val response = withTimeoutOrNull(10.seconds) {
+                            MangaDexClient.manga.searchManga(title = cleanQuery, limit = 15)
+                        }
+
+                        if (response != null) {
+                            response.onSuccess { releases ->
+                                val entities = releases.items.mapIndexed { index, title ->
+                                    title.toObjectEntity(
+                                        position = index,
+                                        sourceType = EntitySourceType.Web
+                                    )
+                                }
+                                if (entities.isNotEmpty()) {
+                                    emit(ListSearchState.Success(entities))
+                                } else {
+                                    emit(ListSearchState.Empty)
+                                }
+                            }.onFailure {
+                                emit(ListSearchState.Empty)
+                            }
+                        } else {
+                            emit(ListSearchState.Empty)
+                        }
+                    } catch (_: Exception) {
+                        emit(ListSearchState.Empty)
+                    }
+                }
+            } else {
+                flowOf(ListSearchState.Idle)
+            }
+        }
+
     private val searchQueryForLinking = MutableStateFlow(Pair("", false))
 
     fun linkingSearch(query: String) {
@@ -242,9 +287,60 @@ class SearchViewModel(
             }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val linkingMangaDexSearchFlow: Flow<ListSearchState> = searchQueryForLinking
+        .flatMapLatest { (query, isEnabled) ->
+            val cleanQuery = query.trim()
+            if (isEnabled && cleanQuery.length >= 3) {
+                flow<ListSearchState> {
+                    emit(ListSearchState.Loading)
+
+                    delay(1500.milliseconds)
+
+                    try {
+                        val response = withTimeoutOrNull(10.seconds) {
+                            MangaDexClient.manga.searchManga(cleanQuery, limit = 15).map { it.items }
+                        }
+
+                        if (response != null) {
+                            response.onSuccess { releases ->
+                                val entities = releases.mapIndexed { index, title ->
+                                    title.toObjectEntity(
+                                        position = index,
+                                        sourceType = EntitySourceType.Web
+                                    )
+                                }
+                                if (entities.isNotEmpty()) {
+                                    emit(ListSearchState.Success(entities))
+                                } else {
+                                    emit(ListSearchState.Empty)
+                                }
+                            }.onFailure {
+                                emit(ListSearchState.Empty)
+                            }
+                        } else {
+                            emit(ListSearchState.Empty)
+                        }
+                    } catch (_: Exception) {
+                        emit(ListSearchState.Empty)
+                    }
+                }
+            } else {
+                flowOf(ListSearchState.Idle)
+            }
+        }
+
     suspend fun getAniLibriaRelease(id: Long): Result<Title> {
         val result = withTimeoutOrNull(10.seconds) {
             AniLibriaClient.releases.getRelease(id)
+        }
+
+        return result ?: Result.failure(Exception())
+    }
+
+    suspend fun getMangaDexRelease(id: String): Result<Manga> {
+        val result = withTimeoutOrNull(10.seconds) {
+            MangaDexClient.manga.getManga(id)
         }
 
         return result ?: Result.failure(Exception())

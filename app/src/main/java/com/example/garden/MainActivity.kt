@@ -47,6 +47,7 @@ import com.example.garden.repository.uiRepository.UiRepositoryImpl
 import com.example.garden.repository.webObjects.WebObjectsRepositoryImpl
 import com.example.garden.ui.screens.AnimePageUiState
 import com.example.garden.ui.screens.MainScreen
+import com.example.garden.ui.screens.MangaPageUiState
 import com.example.garden.ui.screens.PageWithSearchInput
 import com.example.garden.ui.theme.GardenTheme
 import com.example.garden.utils.getValidLayerId
@@ -174,6 +175,23 @@ sealed class Layer(
     data class AniLibertyLoginPage(
         val nothing: Int = 0
     ) : Layer()
+
+    @Parcelize
+    data class MangaReader(
+        val resultKey: String,
+        var chapters: List<ChapterInfo>,
+        var title: String,
+        var cardId: Long,
+        var mangaDexCardId: String?,
+        var startChapterPosition: Int? = null,
+        var lastTranslation: String? = null,
+    ) : Layer()
+
+    @Parcelize
+    data class MangaPage(
+        val card: ObjectData.Card.Manga,
+        val uiState: MangaPageUiState = MangaPageUiState.Chapters
+    ) : Layer()
 }
 
 @Parcelize
@@ -205,7 +223,7 @@ object ResultKeys {
     }
 
     var lastEpisodesPlayerClosedId = 0L
-    fun getEpisodesPlayerClosedKey() : String {
+    fun getEpisodesPlayerClosedKey(): String {
         val res = lastEpisodesPlayerClosedId
         lastEpisodesPlayerClosedId += 1L
         return "EPISODES_PLAYER_CLOSED_$res"
@@ -239,6 +257,7 @@ val LrclibClient: LrclibClient =
 val MangaDexClient: MangaDexClient =
     MangaDexClient(UserAgent)
 
+val MANGA_LANGUAGES: List<String> = listOf("ru", "en")
 
 class MainActivity : ComponentActivity() {
     private val db by lazy {
@@ -275,7 +294,11 @@ class MainActivity : ComponentActivity() {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return MainViewModel(repository = repository, uiRepository = uiRepository, objectLinksRepository = objectLinksRepository) as T
+                return MainViewModel(
+                    repository = repository,
+                    uiRepository = uiRepository,
+                    objectLinksRepository = objectLinksRepository
+                ) as T
             }
         }
     }

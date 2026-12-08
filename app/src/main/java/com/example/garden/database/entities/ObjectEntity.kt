@@ -764,6 +764,12 @@ sealed interface LinkData : Parcelable {
 
     @Parcelize
     @Serializable
+    data class MangaDexChapter(
+        val id: String
+    ) : LinkData
+
+    @Parcelize
+    @Serializable
     object Self : LinkData
 
     @Parcelize
@@ -888,7 +894,20 @@ data class EpisodeInfo(
 data class ChapterInfo(
     val position: Int,
     val name: String,
-    val pages: List<ChapterPageInfo>
+    val number: String? = null,
+    val read: Boolean = false,
+    val volume: String? = null,
+    val positionPr: Float = 0f,
+    val pages: List<ChapterPageInfo>,
+    val variants: List<ChapterVariant> = emptyList()
+) : Parcelable
+
+@Serializable
+@Parcelize
+data class ChapterVariant(
+    val language: String,  // "ru", "en"
+    val group: String,     // команда перевода
+    val link: LinkData     // LinkData.MangaDexChapter
 ) : Parcelable
 
 @Serializable
@@ -902,6 +921,7 @@ data class ChapterPageInfo(
 @Parcelize
 data class ChapterPageVariant(
     val language: String,
+    val group: String,
     val content: ImageData
 ) : Parcelable
 
@@ -1089,6 +1109,7 @@ sealed interface ObjectData {
             override val favourite: Boolean = false,
             val description: String = "",
             val chaptersList: List<ChapterInfo> = emptyList(),
+            val lastTranslation: String? = null,
             val mangadexCardId: String? = null
         ) : Card, Parcelable {
             override fun injectLocalObjectEntityData(entity: ObjectEntity): ObjectData {

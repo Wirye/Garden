@@ -264,4 +264,33 @@
     <string name="playerQualityValue">КАЧЕСТВОООО</string>
     <string name="playerAutoSkip">Пропуск опеннингов/эндингов</string>
     <string name="playerVoice">Озвучка</string>
+    <string name="chapters">Главы</string>
+    <string name="volumeShort">Том %1$s</string>
+    <string name="authorIsUnknown">Автор неизвестен</string>
+    <string name="startReading">Начать с первой главы</string>
+    <string name="continueReading">Продолжить чтение</string>
+    <string name="addToFavourite">Добавить в избранное</string>
+    <string name="favouriteOnlySaved">В избранное можно добавить только сохранённую карточку</string>
+    <string name="searchByChapterNumber">Поиск по номеру главы</string>
+    <string name="mangaPageAbout">Здесь собраны главы манги и связанные тайтлы. Главы с MangaDex подгружаются автоматически, прогресс чтения сохраняется для сохранённых карточек. Потяните вниз, чтобы обновить.</string>
+
+    <string name="readerChaptersList">Список глав</string>
+    <string name="readerPrevChapter">Предыдущая глава</string>
+    <string name="readerNextChapter">Следующая глава</string>
+    <string name="readerSettings">Настройки чтения</string>
+    <string name="readerMode">Режим чтения</string>
+    <string name="readerModeVertical">Лента</string>
+    <string name="readerModePages">Постранично</string>
+    <string name="readerRtl">Справа налево</string>
+    <string name="readerQuality">Качество</string>
+    <string name="readerQualityOriginal">Оригинал</string>
+    <string name="readerQualitySaver">Экономия трафика</string>
+    <string name="readerTranslation">Перевод</string>
+    <string name="readerNoPages">В этой главе нет страниц</string>
+    <string name="readerPageLoadError">Не удалось загрузить страницу</string>
+    <string name="readerChapterEnd">Глава прочитана</string>
+    <string name="readerToNextChapter">Дальше</string>
+    <string name="readerLastChapter">Это последняя глава</string>
+    <string name="readerClose">Закрыть</string>
+    <string name="MangaDex">МангаДекс</string>
 </resources>

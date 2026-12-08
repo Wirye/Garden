@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.example.garden.database.ObjectWithChilds2
+import com.example.garden.database.entities.ChapterInfo
 import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.EntitySourceType
@@ -18,6 +19,7 @@ import com.example.garden.repository.objectLinks.ObjectLinksRepository
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.uiRepository.UiRepository
 import com.example.garden.utils.toLongId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,9 +100,30 @@ class MainViewModel(
         )
     }
 
+    fun updateMangaCardChaptersProgress(id: Long, chapters: List<ChapterInfo>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entity = repository.getById(id) ?: return@launch
+            val card = entity.info as? ObjectData.Card.Manga ?: return@launch
+            repository.justUpsertObject(entity.copy(info = card.copy(chaptersList = chapters)))
+        }
+    }
+
+    fun updateMangaCardLastTranslation(id: Long, translation: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val entity = repository.getById(id) ?: return@launch
+            val card = entity.info as? ObjectData.Card.Manga ?: return@launch
+            repository.justUpsertObject(entity.copy(info = card.copy(lastTranslation = translation)))
+        }
+    }
+
     suspend fun getCardByAniLibriaCardId(anilibriaCardId: Long): ObjectData.Card.Anime? {
         val obj = repository.getCardByAniLibriaCardId(anilibriaCardId)
         return obj?.info?.injectLocalObjectEntityData(obj) as? ObjectData.Card.Anime
+    }
+
+    suspend fun getCardByMangaDexCardId(mangaDexCardId: String): ObjectData.Card.Manga? {
+        val obj = repository.getCardByMangaDexCardId(mangaDexCardId)
+        return obj?.info?.injectLocalObjectEntityData(obj) as? ObjectData.Card.Manga
     }
 
     suspend fun updateAnimeCardEpisodesProgress(id: Long, newEpList: List<EpisodeInfo>) {

@@ -295,6 +295,7 @@ fun AddLanguageDialog(
 @Parcelize
 data class PageVariantDraft(
     val language: String,       // "ru", "en", ... всегда lowercase
+    val group: String,
     val content: ImageData
 ) : Parcelable
 
@@ -357,29 +358,29 @@ fun MutableList<PageWithSearchItem>.updatePage(id: Long, transform: (PageDraft) 
     }
 }
 
-fun MutableList<PageWithSearchItem>.setPageImage(pageId: Long, language: String, image: ImageData?) {
+fun MutableList<PageWithSearchItem>.setPageImage(pageId: Long, language: String, image: ImageData?, group: String) {
     updatePage(pageId) { page ->
         val exists = page.variants.any { it.language == language }
         page.copy(
             variants = when {
                 image == null -> page.variants.filterNot { it.language == language }
                 exists -> page.variants.map { if (it.language == language) it.copy(content = image) else it }
-                else -> page.variants + PageVariantDraft(language, image)
+                else -> page.variants + PageVariantDraft(language, group, image)
             }
         )
     }
 }
 
-fun MutableList<PageWithSearchItem>.addPageImages(images: List<ImageData>, language: String) {
+fun MutableList<PageWithSearchItem>.addPageImages(images: List<ImageData>, language: String, group: String) {
     val queue = images.toMutableList()
     for (i in indices) {
         if (queue.isEmpty()) break
         val page = this[i] as? PageDraft ?: continue
         if (page.variants.none { it.language == language }) {
-            this[i] = page.copy(variants = page.variants + PageVariantDraft(language, queue.removeAt(0)))
+            this[i] = page.copy(variants = page.variants + PageVariantDraft(language, group, queue.removeAt(0)))
         }
     }
-    queue.forEach { add(PageDraft(id = newDraftId(), variants = listOf(PageVariantDraft(language, it)))) }
+    queue.forEach { add(PageDraft(id = newDraftId(), variants = listOf(PageVariantDraft(language, group, it)))) }
 }
 
 fun MutableList<PageWithSearchItem>.removeLanguage(language: String) {

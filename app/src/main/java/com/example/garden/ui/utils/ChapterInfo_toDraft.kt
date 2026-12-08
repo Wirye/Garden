@@ -13,7 +13,7 @@ fun ChapterInfo.toDraft() = ChapterDraft(
     pages = pages.sortedBy { it.position }.map { page ->
         PageDraft(
             id = newDraftId(),
-            variants = page.variants.map { PageVariantDraft(language = it.language, content = it.content) }
+            variants = page.variants.map { PageVariantDraft(language = it.language, group = it.group, content = it.content) }
         )
     }
 )
