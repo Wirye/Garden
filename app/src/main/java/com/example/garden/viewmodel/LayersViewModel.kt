@@ -1,6 +1,10 @@
 package com.example.garden.viewmodel
 
+import android.util.Log
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -25,6 +29,12 @@ class LayersViewModel(
         }
     }
 
+    var musicPlayerLayer by mutableStateOf<Layer.MusicPlayer?>(null)
+        private set
+
+    val isMusicPlayerExpanded: Boolean
+        get() = backStack.any { it is Layer.MusicPlayer }
+
     val backStack: SnapshotStateList<Layer> = mutableStateListOf<Layer>().apply {
         val restoredStack = savedStateHandle.get<ArrayList<Layer>>(KEY_BACK_STACK)
         if (!restoredStack.isNullOrEmpty()) {
@@ -43,24 +53,38 @@ class LayersViewModel(
 
 
     fun openLayer(layer: Layer) {
-        if (layer is Layer.MainPage) {
-            val pageId = layer.page
-            val isLayerAlreadyExist = backStack.any { it is Layer.MainPage && it.page == pageId }
-            if (isLayerAlreadyExist) {
-                val index = backStack.indexOfFirst { it is Layer.MainPage && it.page == pageId }
-                val layer = backStack[index]
-                backStack.add(layer)
-                backStack.removeAt(index)
-            } else {
+        when (layer) {
+            is Layer.MainPage -> {
+                val pageId = layer.page
+                val isLayerAlreadyExist = backStack.any { it is Layer.MainPage && it.page == pageId }
+                if (isLayerAlreadyExist) {
+                    val index = backStack.indexOfFirst { it is Layer.MainPage && it.page == pageId }
+                    val layer = backStack[index]
+                    backStack.add(layer)
+                    backStack.removeAt(index)
+                } else {
+                    backStack.add(layer)
+                }
+                mainPagesStack.add(pageId)
+                persistMainPagesStack()
+            }
+
+            is Layer.MusicPlayer -> {
+                musicPlayerLayer = layer
+                backStack.removeAll { it is Layer.MusicPlayer }
                 backStack.add(layer)
             }
-            mainPagesStack.add(pageId)
-            persistMainPagesStack()
+
+            else -> {
+                backStack.add(layer)
+            }
         }
-        else {
-            backStack.add(layer)
+
+        if (layer !is Layer.MusicPlayer) {
+            collapseMusicPlayer()
         }
         persistStack()
+
     }
 
     fun removeLayerById(layerId: Long) {
@@ -90,11 +114,33 @@ class LayersViewModel(
                 }
                 persistMainPagesStack()
             } else {
-                backStack.removeAt(backStack.lastIndex)
+                if (isMusicPlayerExpanded) {
+                    collapseMusicPlayer()
+                } else {
+                    backStack.removeAt(backStack.lastIndex)
+                }
             }
             persistStack()
             return true
         }
         return false
+    }
+
+    fun closeMusicPlayer() {
+        backStack.removeAll { it is Layer.MusicPlayer }
+        persistStack()
+        musicPlayerLayer = null
+    }
+
+    fun collapseMusicPlayer() {
+        if (backStack.removeAll { it is Layer.MusicPlayer }) persistStack()
+    }
+
+    /** Развернуть из мини/капсулы. Тот же слой (тот же id): трек не перезапускается. */
+    fun expandMusicPlayer() {
+        val layer = musicPlayerLayer ?: return
+        if (backStack.any { it is Layer.MusicPlayer }) return
+        backStack.add(layer)
+        persistStack()
     }
 }

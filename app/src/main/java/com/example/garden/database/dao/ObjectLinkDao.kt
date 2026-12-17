@@ -1,5 +1,6 @@
 package com.example.garden.database.dao
 
+import android.util.Log
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -90,6 +91,7 @@ interface ObjectLinkDao {
      */
     @Transaction
     suspend fun addSmartLink(objectId: Long, targetId: Long?): Boolean {
+        Log.e("ODSA", "$targetId  $objectId")
         if (targetId != null) {
             if (objectId == targetId) return false
             if (reverseLinkExists(objectId, targetId)) return false

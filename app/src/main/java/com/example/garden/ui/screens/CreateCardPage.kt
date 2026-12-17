@@ -59,8 +59,10 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,7 +145,10 @@ import com.example.garden.ui.utils.toChapterInfo
 import com.example.garden.ui.utils.toDraft
 import com.example.garden.ui.utils.toEpisodeInfo
 import com.example.garden.ui.utils.toObjectData
+import com.example.garden.utils.extractTrackBanner
+import com.example.garden.utils.extractTrackLyrics
 import com.example.garden.utils.getArtistType
+import com.example.garden.utils.getMediaDuration
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.toObjectEntity
@@ -193,6 +198,7 @@ fun CreateCardPage(
             layer.playlistType = updated.playlistType
             layer.artistType = updated.artistType
             layer.anilibriaCardId = updated.anilibriaCardId
+            layer.lyrics = updated.lyrics
         }
     }
 
@@ -266,8 +272,8 @@ fun CreateCardPage(
     val artistSearchFlow =
         searchViewModel.searchArtistsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    val currentPendingEditEpisodesKey = remember { mutableStateOf("") }
-    val currentPendingEditChaptersKey = remember { mutableStateOf("") }
+    val currentPendingEditEpisodesKey: MutableState<String?> = remember { mutableStateOf(null) }
+    val currentPendingEditChaptersKey: MutableState<String?> = remember { mutableStateOf(null) }
 
     val onEditEpisodes: (String) -> Unit = { key ->
         currentPendingEditEpisodesKey.value = key
@@ -280,7 +286,7 @@ fun CreateCardPage(
                     items = currentEpisodes.map { it.toDraft() },
                     initType = PageWithSearchItemsDefaults.BaseEpisode
                 ),
-                key = currentPendingEditEpisodesKey.value
+                key = key
             )
         )
     }
@@ -295,10 +301,12 @@ fun CreateCardPage(
                     items = currentChapters.map { it.toDraft() },
                     initType = PageWithSearchItemsDefaults.BaseChapter
                 ),
-                key = currentPendingEditChaptersKey.value
+                key = key
             )
         )
     }
+
+    val lyricsResultKey: MutableState<String?> = rememberSaveable { mutableStateOf(null) }
 
     Box(
         modifier = Modifier
@@ -1083,6 +1091,69 @@ fun CreateCardPage(
 
                         val isSongChangeDialogExpanded = remember { mutableStateOf(false) }
 
+                        val scope = rememberCoroutineScope()
+                        val bannerFromFile: MutableState<ImageData?> =
+                            remember { mutableStateOf(null) }
+                        val lyricsFromFile: MutableState<String?> =
+                            remember { mutableStateOf(null) }
+                        val songDuration: MutableState<Long?> = remember { mutableStateOf(null) }
+                        LaunchedEffect(stateViewModel.state.song) {
+                            scope.launch {
+                                val track = stateViewModel.state.song
+                                if (track != null && track is LinkData.Device) {
+                                    bannerFromFile.value =
+                                        extractTrackBanner(context = context, track = track)
+                                    lyricsFromFile.value =
+                                        extractTrackLyrics(context = context, track = track)
+                                    songDuration.value = context.getMediaDuration(track.path)
+                                }
+                            }
+                        }
+
+                        val isLyricsReplaceDialogExpanded = remember { mutableStateOf(false) }
+                        if (isLyricsReplaceDialogExpanded.value && lyricsFromFile.value != null) {
+                            DialogWithChoice(
+                                title = stringResource(R.string.pickLyricsFromFile),
+                                message = stringResource(R.string.currentLyricsWillBeRemoved),
+                                confirmButtonTitle = stringResource(R.string.yes),
+                                dismissButtonTitle = stringResource(R.string.no),
+                                onDismiss = {
+                                    isLyricsReplaceDialogExpanded.value = false
+                                },
+                                onConfirm = {
+                                    isLyricsReplaceDialogExpanded.value = false
+                                    stateViewModel.update {
+                                        copy(
+                                            lyrics = lyricsFromFile.value
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
+                        val isBannerReplaceDialogExpanded = remember { mutableStateOf(false) }
+                        if (isBannerReplaceDialogExpanded.value && bannerFromFile.value != null) {
+                            DialogWithChoice(
+                                title = stringResource(R.string.pickBannerFromFile),
+                                message = stringResource(R.string.currentBannerWillBeRemoved),
+                                confirmButtonTitle = stringResource(R.string.yes),
+                                dismissButtonTitle = stringResource(R.string.no),
+                                onDismiss = {
+                                    isBannerReplaceDialogExpanded.value = false
+                                    isLyricsReplaceDialogExpanded.value = true
+                                },
+                                onConfirm = {
+                                    isBannerReplaceDialogExpanded.value = false
+                                    isLyricsReplaceDialogExpanded.value = true
+                                    stateViewModel.update {
+                                        copy(
+                                            image = bannerFromFile.value
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
                         val openSongPicker = rememberFilePicker(
                             mimeTypes = arrayOf("audio/*")
                         ) { uri ->
@@ -1094,6 +1165,7 @@ fun CreateCardPage(
                                         )
                                     )
                                 }
+                                isBannerReplaceDialogExpanded.value = true
                             }
                         }
 
@@ -1237,42 +1309,97 @@ fun CreateCardPage(
                                     ) + expandVertically(tween(300)),
                                     exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
                                 ) {
-                                    Button(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                            focusManager.clearFocus()
-                                            isHorizontalVideoChangeDialogExpanded.value =
-                                                true
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = MaterialTheme.shapes.medium,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                        ),
-                                        contentPadding = PaddingValues(MaterialTheme.spacing.large)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
                                     ) {
-                                        Column(
-                                            verticalArrangement = Arrangement.spacedBy(
-                                                MaterialTheme.spacing.small
+                                        Button(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                                focusManager.clearFocus()
+                                                isHorizontalVideoChangeDialogExpanded.value =
+                                                    true
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = MaterialTheme.shapes.medium,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                             ),
-                                            horizontalAlignment = Alignment.CenterHorizontally
+                                            contentPadding = PaddingValues(MaterialTheme.spacing.large)
                                         ) {
-                                            AnimatedContent(
-                                                targetState = stateViewModel.state.horizontalVideo != null,
-                                                label = "icon"
-                                            ) { state ->
-                                                Icon(
-                                                    imageVector = if (state) EditIco else AddIco,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(
+                                                    MaterialTheme.spacing.small
+                                                ),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                AnimatedContent(
+                                                    targetState = stateViewModel.state.horizontalVideo != null,
+                                                    label = "icon"
+                                                ) { state ->
+                                                    Icon(
+                                                        imageVector = if (state) EditIco else AddIco,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                                    )
+                                                }
+
+                                                Text(
+                                                    text = stringResource(R.string.HorizontalVideo),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            Text(
-                                                text = stringResource(R.string.HorizontalVideo),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                                focusManager.clearFocus()
+                                                val key = ResultKeys.getLyricsEditorEditKey()
+                                                lyricsResultKey.value = key
+                                                layersViewModel.openLayer(
+                                                    Layer.LyricsEditor(
+                                                        resultKey = key,
+                                                        lyrics = stateViewModel.state.lyrics,
+                                                        name = stateViewModel.state.name,
+                                                        authors = stateViewModel.state.authorsList,
+                                                        fileUri = (stateViewModel.state.song as? LinkData.Device)?.path
+                                                    )
+                                                )
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = MaterialTheme.shapes.medium,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                            ),
+                                            contentPadding = PaddingValues(MaterialTheme.spacing.large)
+                                        ) {
+                                            Column(
+                                                verticalArrangement = Arrangement.spacedBy(
+                                                    MaterialTheme.spacing.small
+                                                ),
+                                                horizontalAlignment = Alignment.CenterHorizontally
+                                            ) {
+                                                AnimatedContent(
+                                                    targetState = stateViewModel.state.lyrics != null,
+                                                    label = "icon"
+                                                ) { state ->
+                                                    Icon(
+                                                        imageVector = if (state) EditIco else AddIco,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                                    )
+                                                }
+
+                                                Text(
+                                                    text = stringResource(R.string.lyrics),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1687,7 +1814,7 @@ fun CreateCardPage(
             .collectAsStateWithLifecycle(emptyList())
 
         LaunchedEffect(linkTargetObjId) {
-            if (linkTargetObjId != -1L) {
+            if (linkTargetObjId != -1L && linkTargetObjId != 0L) {
                 stateViewModel.update {
                     copy(
                         linkTargetObjId = linkTargetObjId
@@ -1702,7 +1829,9 @@ fun CreateCardPage(
                 isSingleChoice = true,
                 cardTypes = listOf(stateViewModel.state.cardType),
                 initCardsList = if (linkTargetObjId != -1L) listOf(linkTargetObjId) else emptyList(),
-                exceptionsIdsList = exceptionsList + if (cardId != null && cardId.isLocalId()) listOf(cardId.toLongId()) else emptyList(),
+                exceptionsIdsList = exceptionsList + if (cardId != null && cardId.isLocalId()) listOf(
+                    cardId.toLongId()
+                ) else emptyList(),
                 onDismiss = { isLinkSheetVisible = false },
                 onApply = {
                     isLinkSheetVisible = false
@@ -1732,7 +1861,7 @@ fun CreateCardPage(
                             })
                         }
                     }
-                    currentPendingEditEpisodesKey.value = ""
+                    currentPendingEditEpisodesKey.value = null
                 }
 
                 currentPendingEditChaptersKey.value -> {
@@ -1746,7 +1875,19 @@ fun CreateCardPage(
                             })
                         }
                     }
-                    currentPendingEditChaptersKey.value = ""
+                    currentPendingEditChaptersKey.value = null
+                }
+
+                lyricsResultKey.value -> {
+                    val newData = data as? String
+                    if (newData != null) {
+                        stateViewModel.update {
+                            copy(
+                                lyrics = newData.ifEmpty { null }
+                            )
+                        }
+                    }
+                    lyricsResultKey.value = null
                 }
             }
         }

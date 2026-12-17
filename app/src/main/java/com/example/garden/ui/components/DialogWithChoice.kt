@@ -14,12 +14,13 @@ fun DialogWithChoice(
     confirmButtonTitle: String,
     dismissButtonTitle: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDismissRequest: () -> Unit = onDismiss
 ) {
     val haptic = LocalHapticFeedback.current
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismissRequest,
         title = {
             Text(text = title)
         },

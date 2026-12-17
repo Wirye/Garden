@@ -52,7 +52,8 @@ fun Layer.CreateCardPage.toObjectData() : ObjectData {
                 link = LinkData.Self,
                 song = song,
                 horizontalVideo = horizontalVideo,
-                musicBrainzCardId = musicBrainzCardId
+                musicBrainzCardId = musicBrainzCardId,
+                lyrics = lyrics,
             )
         }
 

@@ -1,5 +1,6 @@
 package com.example.garden.ui.screens
 
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
@@ -71,6 +72,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.garden.AniLibriaClient
 import com.example.garden.GlobalSearchState
 import com.example.garden.Layer
+import com.example.garden.Layer.*
 import com.example.garden.OverLayLayer
 import com.example.garden.R
 import com.example.garden.ResultKeys
@@ -92,6 +94,7 @@ import com.example.garden.ui.components.MainPageTopBar
 import com.example.garden.ui.components.PageChildsEdit
 import com.example.garden.ui.components.icons.AddIco
 import com.example.garden.ui.components.icons.FolderIco
+import com.example.garden.ui.screens.musicplayer.MusicPlayer
 import com.example.garden.ui.theme.LocalWindowInfo
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
@@ -105,6 +108,7 @@ import com.example.garden.utils.toLongId
 import com.example.garden.viewmodel.AuthViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MainViewModel
+import com.example.garden.viewmodel.MusicPlayerViewModel
 import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.RecentQueriesViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
@@ -144,6 +148,8 @@ fun MainScreen(
     authManager: AuthManager
 ) {
     val backStack = layersViewModel.backStack
+
+    val mainViewModel: MainViewModel = viewModel()
     val mainPagesBackStack = layersViewModel.mainPagesStack
     val hazeLayers = remember { HazeLayers() }
 
@@ -189,65 +195,68 @@ fun MainScreen(
             ) {
                 backStack.forEachIndexed { index, layer ->
                     key(layer.id) {
-                        val isTopLayer = index == backStack.lastIndex
-                        val canGoBack =
-                            ((backStack.firstOrNull { it !is Layer.MainPage } != null) || (mainPagesBackStack.size > 1))
-                        LayerScreen(
-                            layer = layer,
-                            isTopLayer = isTopLayer,
-                            isOverlay = layer is Layer.OverLay,
-                            useBlurForDimming = layer is Layer.OverLay,
-                            closeLayer = {
-                                var close = true
+                        if (layer !is Layer.MusicPlayer) {
+                            val isTopLayer = index == backStack.lastIndex
+                            val canGoBack =
+                                ((backStack.firstOrNull { it !is MainPage } != null) || (mainPagesBackStack.size > 1))
+                            LayerScreen(
+                                layer = layer,
+                                isTopLayer = isTopLayer,
+                                isOverlay = layer is OverLay,
+                                useBlurForDimming = layer is OverLay,
+                                closeLayer = {
+                                    var close = true
 
-                                if (layer is Layer.OverLay) {
-                                    if (layer.info is OverLayLayer.GlobalSearch) {
-                                        if (layer.info.state == GlobalSearchState.Found) {
-                                            close = false
-                                            layer.info.state = GlobalSearchState.Searching
-                                            resultSenderViewModel.sendResult(
-                                                ResultKeys.GLOBAL_SEARCH_STATE_CHANGED_TO_SEARCHING,
-                                                ResultKeys.NO_DATA
-                                            )
+                                    if (layer is OverLay) {
+                                        if (layer.info is OverLayLayer.GlobalSearch) {
+                                            if (layer.info.state == GlobalSearchState.Found) {
+                                                close = false
+                                                layer.info.state = GlobalSearchState.Searching
+                                                resultSenderViewModel.sendResult(
+                                                    ResultKeys.GLOBAL_SEARCH_STATE_CHANGED_TO_SEARCHING,
+                                                    ResultKeys.NO_DATA
+                                                )
+                                            }
                                         }
                                     }
-                                }
 
-                                if (close) {
-                                    if (layer is Layer.VideoPlayer) {
-                                        resultSenderViewModel.sendResult(layer.resultKey, "")
+                                    if (close) {
+                                        if (layer is VideoPlayer) {
+                                            resultSenderViewModel.sendResult(layer.resultKey, "")
+                                        }
+                                        if (!isTopLayer) {
+                                            layersViewModel.removeLayerById(layer.id)
+                                        } else {
+                                            layersViewModel.popLayer()
+                                        }
                                     }
-                                    if (!isTopLayer) {
-                                        layersViewModel.removeLayerById(layer.id)
-                                    } else {
-                                        layersViewModel.popLayer()
-                                    }
-                                }
-                            },
-                            canGoBack = canGoBack,
-                            isRootLayer = layer is Layer.MainPage,
-                            modifier = Modifier
-                                .hazeSourcesForUpperLayers(
-                                    LocalHazeStates.current.hazeStates,
-                                    index
-                                ),
-                            bottomBarHeight = bottomBarHeight.value,
-                            layerIndex = index,
-                            layersViewModel = layersViewModel,
-                            resultSenderViewModel = resultSenderViewModel,
-                            authViewModel = authViewModel,
-                            recentQueriesViewModel = recentQueriesViewModel,
-                            searchViewModel = searchViewModel,
-                            objectLinksViewModel = objectLinksViewModel
-                        )
+                                },
+                                canGoBack = canGoBack,
+                                isRootLayer = layer is MainPage,
+                                modifier = Modifier
+                                    .hazeSourcesForUpperLayers(
+                                        LocalHazeStates.current.hazeStates,
+                                        index
+                                    ),
+                                bottomBarHeight = bottomBarHeight.value,
+                                layerIndex = index,
+                                layersViewModel = layersViewModel,
+                                resultSenderViewModel = resultSenderViewModel,
+                                authViewModel = authViewModel,
+                                recentQueriesViewModel = recentQueriesViewModel,
+                                searchViewModel = searchViewModel,
+                                objectLinksViewModel = objectLinksViewModel
+                            )
+                        }
                     }
                 }
+
                 val bs = backStack.last()
                 Box(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
                     AnimatedVisibility(
-                        visible = backStack.last() is Layer.MainPage,
+                        visible = backStack.last() is MainPage,
                         enter = fadeIn(tween(300)) + slideInVertically(
                             animationSpec = tween(300),
                             initialOffsetY = { it / 2 }
@@ -258,52 +267,60 @@ fun MainScreen(
                         )
                     ) {
                         MainPageBottomBar(
-                            active = backStack.last() is Layer.MainPage,
+                            active = backStack.last() is MainPage,
                             heightState = { bottomBarHeight.value = it },
                             {
                                 val bsLast = backStack.last()
-                                if (bsLast is Layer.MainPage) {
+                                if (bsLast is MainPage) {
                                     if (bsLast.page != PageType.Home) {
                                         layersViewModel.openLayer(
-                                            Layer.MainPage(PageType.Home, mutableMapOf(), 0)
+                                            MainPage(PageType.Home, mutableMapOf(), 0)
                                         )
                                     }
                                 }
                             },
                             {
                                 val bsLast = backStack.last()
-                                if (bsLast is Layer.MainPage) {
+                                if (bsLast is MainPage) {
                                     if (bsLast.page != PageType.Anime) {
                                         layersViewModel.openLayer(
-                                            Layer.MainPage(PageType.Anime, mutableMapOf(), 0)
+                                            MainPage(PageType.Anime, mutableMapOf(), 0)
                                         )
                                     }
                                 }
                             },
                             {
                                 val bsLast = backStack.last()
-                                if (bsLast is Layer.MainPage) {
+                                if (bsLast is MainPage) {
                                     if (bsLast.page != PageType.Music) {
                                         layersViewModel.openLayer(
-                                            Layer.MainPage(PageType.Music, mutableMapOf(), 0)
+                                            MainPage(PageType.Music, mutableMapOf(), 0)
                                         )
                                     }
                                 }
                             },
                             {
                                 val bsLast = backStack.last()
-                                if (bsLast is Layer.MainPage) {
+                                if (bsLast is MainPage) {
                                     if (bsLast.page != PageType.Manga) {
                                         layersViewModel.openLayer(
-                                            Layer.MainPage(PageType.Manga, mutableMapOf(), 0)
+                                            MainPage(PageType.Manga, mutableMapOf(), 0)
                                         )
                                     }
                                 }
                             },
-                            pageState = if (bs is Layer.MainPage) bs.page else PageType.Home
+                            pageState = if (bs is MainPage) bs.page else PageType.Home
                         )
                     }
                 }
+
+                MusicPlayer(
+                    layersViewModel = layersViewModel,
+                    bottomBarVisible = backStack.last { it !is MusicPlayer } is MainPage,
+                    bottomBarHeight = bottomBarHeight.value,
+                    mainViewModel = mainViewModel,
+                    onOpenArtist = { artistName -> Log.e("ARTIST NAME", artistName) },
+                )
 
                 Box {
                     if (isReLoginSheetVisible) {
@@ -313,7 +330,7 @@ fun MainScreen(
                                 isReLoginSheetVisible = false
 
                                 layersViewModel.openLayer(
-                                    Layer.AniLibertyLoginPage()
+                                    AniLibertyLoginPage()
                                 )
 
                                 coroutine.launch {
@@ -357,7 +374,7 @@ private fun LayerContent(
 
                         if (card != null) {
                             layersViewModel.openLayer(
-                                Layer.AnimePage(
+                                AnimePage(
                                     card = card,
                                     uiState = AnimePageUiState.Episodes
                                 )
@@ -370,7 +387,7 @@ private fun LayerContent(
                             ) ?: data
 
                         layersViewModel.openLayer(
-                            Layer.AnimePage(
+                            AnimePage(
                                 card = card,
                                 uiState = AnimePageUiState.Episodes
                             )
@@ -385,7 +402,7 @@ private fun LayerContent(
 
                         if (card != null) {
                             layersViewModel.openLayer(
-                                Layer.MangaPage(
+                                MangaPage(
                                     card = card,
                                     uiState = MangaPageUiState.Chapters
                                 )
@@ -398,9 +415,26 @@ private fun LayerContent(
                             ) ?: data
 
                         layersViewModel.openLayer(
-                            Layer.MangaPage(
+                            MangaPage(
                                 card = card,
                                 uiState = MangaPageUiState.Chapters
+                            )
+                        )
+                    }
+                }
+
+                is ObjectData.Card.Music -> {
+                    if (data.id.isLocalId()) {
+                        val card = (mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Music) ?: data
+                        layersViewModel.openLayer(
+                            layer = MusicPlayer(
+                                card = card
+                            )
+                        )
+                    } else {
+                        layersViewModel.openLayer(
+                            layer = MusicPlayer(
+                                card = data
                             )
                         )
                     }
@@ -452,7 +486,7 @@ private fun LayerContent(
             }
 
             when (layer) {
-                is Layer.MainPage -> {
+                is MainPage -> {
                     val topBarHeightState = remember { mutableStateOf(0.dp) }
 
                     var editingCarouselId by remember { mutableLongStateOf(-1L) }
@@ -548,7 +582,7 @@ private fun LayerContent(
                             onAddCard = {
                                 if (isCreateCardChoiceExpandedState.first != -1L) {
                                     layersViewModel.openLayer(
-                                        Layer.CreateCardPage(
+                                        CreateCardPage(
                                             parentId = isCreateCardChoiceExpandedState.first,
                                             name = "",
                                             description = "",
@@ -590,7 +624,7 @@ private fun LayerContent(
                         topBarHeight = topBarHeightState.value,
                         bottomBarHeight = bottomBarHeight,
                         openSettings = {
-                            layersViewModel.openLayer(Layer.AppSettings())
+                            layersViewModel.openLayer(AppSettings())
                         },
                         openCreateCardPage = { parentId, carouselType ->
                             isCreateCardChoiceExpandedState =
@@ -598,7 +632,7 @@ private fun LayerContent(
                         },
                         openCreateCarouselPage = {
                             layersViewModel.openLayer(
-                                Layer.CreateCarouselPage(
+                                CreateCarouselPage(
                                     name = "",
                                     carouselType = CarouselType.Anime,
                                     layoutType = LayoutType.DEFAULT,
@@ -663,7 +697,7 @@ private fun LayerContent(
                         },
                         openGlobalSearch = {
                             layersViewModel.openLayer(
-                                layer = Layer.OverLay(
+                                layer = OverLay(
                                     info = OverLayLayer.GlobalSearch(
                                         state = GlobalSearchState.Searching
                                     )
@@ -671,7 +705,7 @@ private fun LayerContent(
                             )
                         },
                         openSavedPage = {
-                            layersViewModel.openLayer(layer = Layer.UnspecifiedPage())
+                            layersViewModel.openLayer(layer = UnspecifiedPage())
                         },
                         onClickCard = {
                             openCard(it)
@@ -679,7 +713,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.AnimePage -> {
+                is AnimePage -> {
                     AnimePage(
                         layer = layer,
                         mainViewModel = mainViewModel,
@@ -688,7 +722,7 @@ private fun LayerContent(
                         closePage = closeLayer,
                         onOpenEpisode = { episodes, epNum, key ->
                             layersViewModel.openLayer(
-                                layer = Layer.VideoPlayer(
+                                layer = VideoPlayer(
                                     resultKey = key,
                                     episodesList = episodes,
                                     titleName = layer.card.name,
@@ -705,7 +739,13 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.VideoPlayer -> {
+                is VideoPlayer -> {
+                    val musicPlayerViewModel: MusicPlayerViewModel = viewModel()
+
+                    LaunchedEffect(Unit) {
+                        musicPlayerViewModel.pause()
+                    }
+
                     EpisodePlayerScreen(
                         episodes = layer.episodesList,
                         title = layer.titleName,
@@ -718,7 +758,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.OverLay -> {
+                is OverLay -> {
                     when (layer.info) {
                         is OverLayLayer.GlobalSearch -> {
                             GlobalSearch(
@@ -733,7 +773,7 @@ private fun LayerContent(
                     }
                 }
 
-                is Layer.CreateCardPage -> {
+                is CreateCardPage -> {
                     val coroutineScope = rememberCoroutineScope()
 
                     CreateCardPage(
@@ -744,11 +784,16 @@ private fun LayerContent(
                         resultSenderViewModel = resultSenderViewModel,
                         onClose = closeLayer,
                         onCloseAndApply = { objData, layer ->
+                            Log.e("CARD", "$objData")
                             coroutineScope.launch {
                                 mainViewModel.saveObject(objData, PageType.Home, layer.parentId)
                                 val linkTargetObjId = layer.linkTargetObjId
-                                if (objData.id.isLocalId() && (objData.id.toLongId() != 0L || objData.id.toLongId() != -1L)) {
-                                    objectLinksViewModel.addSmartLink(objData.id.toLongId(), linkTargetObjId)
+                                try {
+                                    if (objData.id.isLocalId() && (objData.id.toLongId() != 0L || objData.id.toLongId() != -1L)) {
+                                        objectLinksViewModel.addSmartLink(objData.id.toLongId(), linkTargetObjId)
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e("e", "$e")
                                 }
                             }
                             closeLayer()
@@ -756,7 +801,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.PageWithSearch -> {
+                is PageWithSearch -> {
                     PageWithSearch(
                         layer = layer,
                         resultSenderViewModel = resultSenderViewModel,
@@ -765,7 +810,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.CreateCarouselPage -> {
+                is CreateCarouselPage -> {
                     val mainViewModel: MainViewModel = viewModel()
                     val coroutineScope = rememberCoroutineScope()
 
@@ -782,7 +827,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.AppSettings -> {
+                is AppSettings -> {
                     AppSettings(
                         authViewModel = authViewModel,
                         layersViewModel = layersViewModel,
@@ -790,7 +835,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.AniLibertyLoginPage -> {
+                is AniLibertyLoginPage -> {
                     AniLibertyLoginPage(
                         modifier = Modifier.fillMaxSize(),
                         authViewModel = authViewModel,
@@ -798,7 +843,7 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.UnspecifiedPage -> {
+                is UnspecifiedPage -> {
                     val coroutineScope = rememberCoroutineScope()
                     UnspecifiedPageScreen(
                         mainViewModel = mainViewModel,
@@ -830,7 +875,7 @@ private fun LayerContent(
                         },
                         openCreateCardPage = {
                             layersViewModel.openLayer(
-                                Layer.CreateCardPage(
+                                CreateCardPage(
                                     parentId = 1L,
                                     name = "",
                                     description = "",
@@ -848,33 +893,35 @@ private fun LayerContent(
                     )
                 }
 
-                is Layer.AboutAppPage -> {
+                is AboutAppPage -> {
                     AboutAppScreen(
                         onClose = closeLayer
                     )
                 }
 
-                is Layer.MangaPage -> MangaPage(
+                is MangaPage -> MangaPage(
                     layer = layer,
                     mainViewModel = mainViewModel,
                     resultSenderViewModel = resultSenderViewModel,
                     objectLinksViewModel = objectLinksViewModel,
                     closePage = { closeLayer() },
                     onOpenChapter = { chapters, start, key ->
-                        layersViewModel.openLayer(Layer.MangaReader(
-                            chapters = chapters,
-                            title = layer.card.name,
-                            cardId = (layer.card.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0 }) ?: -1L,
-                            startChapterPosition = start,
-                            lastTranslation = layer.card.lastTranslation,
-                            resultKey = key,
-                            mangaDexCardId = layer.card.mangadexCardId
-                        ))
+                        layersViewModel.openLayer(
+                            MangaReader(
+                                chapters = chapters,
+                                title = layer.card.name,
+                                cardId = (layer.card.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0 }) ?: -1L,
+                                startChapterPosition = start,
+                                lastTranslation = layer.card.lastTranslation,
+                                resultKey = key,
+                                mangaDexCardId = layer.card.mangadexCardId
+                            )
+                        )
                     },
                     onOpenCard = { openCard(it) },
                 )
 
-                is Layer.MangaReader -> MangaReaderScreen(
+                is MangaReader -> MangaReaderScreen(
                     chapters = layer.chapters,
                     title = layer.title,
                     id = layer.id,
@@ -886,6 +933,19 @@ private fun LayerContent(
                     startChapterPosition = layer.startChapterPosition,
                     lastTranslation = layer.lastTranslation,
                 )
+
+                is MusicPlayer -> {}
+
+                is LyricsEditor -> {
+                    LyricsEditorPage(
+                        layer,
+                        closeLayer = closeLayer,
+                        closeAndApply = {
+                            resultSenderViewModel.sendResult(layer.resultKey, it)
+                            closeLayer()
+                        }
+                    )
+                }
             }
         }
     }
@@ -956,7 +1016,7 @@ private fun LayerScreen(
 
     val close = {
         coroutineScope.launch {
-            if (isOverlay && !(layer is Layer.OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
+            if (isOverlay && !(layer is OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
                 launch {
                     overlayContentAlpha.animateTo(0f, tween(150))
                 }
@@ -965,7 +1025,7 @@ private fun LayerScreen(
                 }
                 delay(150.milliseconds)
                 closeLayer()
-            } else if (!isRootLayer && !(layer is Layer.OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
+            } else if (!isRootLayer && !(layer is OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
                 val isQuickSwipe = scale.value > 0.95f
 
                 if (isQuickSwipe) {
@@ -1036,9 +1096,9 @@ private fun LayerScreen(
                     val direction = isSwipeFromLeft.value
 
                     coroutineScope.launch {
-                        if (isOverlay && !(layer is Layer.OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
+                        if (isOverlay && !(layer is OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
                             overlayContentAlpha.snapTo(1.0f - progress)
-                        } else if (!isRootLayer && !(layer is Layer.OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
+                        } else if (!isRootLayer && !(layer is OverLay && layer.info is OverLayLayer.GlobalSearch && layer.info.state == GlobalSearchState.Found)) {
                             val currentScale = 1.0f - (progress * 0.15f)
                             val currentTranslation = direction * progress * (screenWidthPx * 0.25f)
                             scale.snapTo(currentScale)

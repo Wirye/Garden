@@ -33,7 +33,7 @@ pagingVersion = "3.5.1"
 serializationVersion = "1.7.3"
 anilibriaKtVersion = "1.1.3"
 musicBrainzKtVersion = "1.1.4"
-lrclibKtVersion = "1.0.1"
+lrclibKtVersion = "1.0.2"
 mangaDexKtVersion = "1.0.1"
 desugarJdkLibs = "2.1.5"
 
@@ -91,6 +91,7 @@ lrclib-kt = { module = "com.github.Wirye.lrclibkt-kt:lrclibkt-kt", version.ref =
 mangaDex-kt = { module = "com.github.Wirye.mangaDex-kt:mangaDex-kt", version.ref = "mangaDexKtVersion" }
 androidx-media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
 androidx-media3-exoplayer-ima = { module = "androidx.media3:media3-exoplayer-ima", version.ref = "media3" }
+androidx-media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 
 [plugins]

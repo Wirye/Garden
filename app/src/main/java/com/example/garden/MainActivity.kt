@@ -54,6 +54,7 @@ import com.example.garden.utils.getValidLayerId
 import com.example.garden.viewmodel.AuthViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MainViewModel
+import com.example.garden.viewmodel.MusicPlayerViewModel
 import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.RecentQueriesViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
@@ -122,6 +123,7 @@ sealed class Layer(
         var musicBrainzCardId: String? = null,
         var mangadexCardId: String? = null,
         var linkTargetObjId: Long? = null,
+        var lyrics: String? = null,
     ) : Layer()
 
     @Parcelize
@@ -192,6 +194,19 @@ sealed class Layer(
         val card: ObjectData.Card.Manga,
         val uiState: MangaPageUiState = MangaPageUiState.Chapters
     ) : Layer()
+    @Parcelize
+    data class MusicPlayer(
+        val card: ObjectData.Card.Music,
+    ) : Layer()
+
+    @Parcelize
+    data class LyricsEditor(
+        val resultKey: String,
+        val lyrics: String? = null,
+        val name: String,
+        val authors: List<String> = emptyList(),
+        val fileUri: String?
+    ) : Layer()
 }
 
 @Parcelize
@@ -227,6 +242,13 @@ object ResultKeys {
         val res = lastEpisodesPlayerClosedId
         lastEpisodesPlayerClosedId += 1L
         return "EPISODES_PLAYER_CLOSED_$res"
+    }
+
+    var lastLyricsEditorEditId = 0L
+    fun getLyricsEditorEditKey(): String {
+        val res = lastLyricsEditorEditId
+        lastLyricsEditorEditId += 1L
+        return "LYRICS_EDITOR_EDIT_$res"
     }
 
     const val NO_DATA = "NO_DATA"
@@ -338,6 +360,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val musicPlayerViewModel: MusicPlayerViewModel by viewModels()
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -367,6 +391,7 @@ class MainActivity : ComponentActivity() {
             GardenTheme(windowSizeClass = windowSizeClass) {
                 val customColors = remember { CustomColors() }
                 CompositionLocalProvider(LocalCustomColors provides customColors) {
+
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background

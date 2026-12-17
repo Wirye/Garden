@@ -45,6 +45,7 @@ fun ObjectData.Card.toLayerCreateCardPage(parentId: Long, carouselType: Carousel
             is ObjectData.Card.Album -> musicBrainzCardId
             is ObjectData.Card.Artist -> musicBrainzCardId
             else -> null
-        }
+        },
+        lyrics = if (this is ObjectData.Card.Music) lyrics else null
     )
 }

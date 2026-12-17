@@ -1161,7 +1161,8 @@ sealed interface ObjectData {
             val authors: List<String> = emptyList(),
             val song: LinkData? = null,
             val horizontalVideo: LinkData? = null,
-            val musicBrainzCardId: String? = null
+            val musicBrainzCardId: String? = null,
+            val lyrics: String? = null
         ) : Card, Parcelable {
             override fun injectLocalObjectEntityData(entity: ObjectEntity): ObjectData {
                 return copy(
