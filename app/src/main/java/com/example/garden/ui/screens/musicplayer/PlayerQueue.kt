@@ -245,7 +245,7 @@ private fun QueueRow(
             .padding(start = 8.dp, top = 6.dp, bottom = 6.dp, end = if (dragHandle != null) 0.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ArtworkImage(card.image, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), maxSizePx = 192)
+        ArtworkImage(card.image, Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)), maxSizePx = 192, bannerPadding = {0f})
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(

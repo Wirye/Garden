@@ -60,10 +60,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.geometry.lerp as lerpRect
 
 private const val VIDEO_ASPECT = 16f / 9f
-
 private class SeekFlash(val forward: Boolean, val id: Int)
 
 /**
@@ -133,7 +133,8 @@ fun SharedPlayerArtwork(
                 val h = f.height.roundToInt().coerceAtLeast(0)
                 val p = measurable.measure(Constraints.fixed(w, h))
                 layout(w, h) { p.place(0, 0) }
-            }.dynamicPadding(bannerPadding)
+            }
+            .dynamicPadding(bannerPadding)
             .graphicsLayer {
                 translationX = swipeX.value * 0.6f
                 shape = RoundedCornerShape(cornerPx())
@@ -200,10 +201,10 @@ fun SharedPlayerArtwork(
             contentAlignment = Alignment.Center
         ) {
             if (videoPlayer != null) {
-                MusicVideoSurface(player = videoPlayer, modifier = Modifier.fillMaxSize())
+                MusicVideoSurface(player = videoPlayer, modifier = Modifier.fillMaxSize(), bannerPadding)
             } else {
                 Crossfade(targetState = image, animationSpec = tween(300), label = "artworkCrossfade") {
-                    ArtworkImage(it, Modifier.fillMaxSize())
+                    ArtworkImage(it, Modifier.fillMaxSize(), bannerPadding = bannerPadding)
                 }
             }
         }
@@ -259,7 +260,7 @@ private fun easedScrim(color: Color, strength: Float, fromOpaque: Boolean): Arra
  * Для миниатюр (строки очереди) передавай маленький maxSizePx.
  */
 @Composable
-internal fun ArtworkImage(image: ImageData?, modifier: Modifier, maxSizePx: Int = 1440) {
+internal fun ArtworkImage(image: ImageData?, modifier: Modifier, maxSizePx: Int = 1440, bannerPadding: () -> Float) {
     if (image == null || image is ImageData.Resource) {
         AppAsyncImage(imageData = image, modifier = modifier)
     } else {
@@ -274,6 +275,7 @@ internal fun ArtworkImage(image: ImageData?, modifier: Modifier, maxSizePx: Int 
             placeholder = ColorPainter(LocalCustomColors.current.placeholder),
             error = ColorPainter(LocalCustomColors.current.placeholder),
             modifier = modifier
+                .dynamicPadding(bannerPadding)
         )
     }
 }
@@ -286,7 +288,7 @@ private fun SeekFlashOverlay(event: SeekFlash?, stepMs: Long) {
         if (event != null) {
             last = event
             alpha.snapTo(1f)
-            delay(300)
+            delay(300.milliseconds)
             alpha.animateTo(0f, tween(300))
         }
     }

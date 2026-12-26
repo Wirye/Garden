@@ -18,12 +18,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
+import com.example.garden.ui.utils.dynamicPadding
 
 private const val DEFAULT_ASPECT = 16f / 9f
 
 /** Видео в своей пропорции, вписанное в выданные границы по центру (остальное чёрное — фон снаружи). */
 @Composable
-fun MusicVideoSurface(player: ExoPlayer, modifier: Modifier = Modifier) {
+fun MusicVideoSurface(player: ExoPlayer, modifier: Modifier = Modifier, bannerPadding: () -> Float) {
     var aspect by remember(player) { mutableFloatStateOf(player.videoSize.aspectOrNull() ?: DEFAULT_ASPECT) }
 
     DisposableEffect(player) {
@@ -48,7 +49,8 @@ fun MusicVideoSurface(player: ExoPlayer, modifier: Modifier = Modifier) {
                 .aspectRatio(aspect)
         }
         AndroidView(
-            modifier = fit,
+            modifier = fit
+                .dynamicPadding(bannerPadding),
             factory = { context -> TextureView(context) },
             update = { view -> player.setVideoTextureView(view) },
             onRelease = { view -> runCatching { player.clearVideoTextureView(view) } }
