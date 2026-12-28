@@ -1,5 +1,6 @@
 package com.example.garden.viewmodel
 
+import android.webkit.CookieManager
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,17 +10,18 @@ import com.example.garden.appsettings.LyricsPriority
 import com.example.garden.appsettings.SettingsManager
 import com.example.garden.repository.stream.StreamException
 import com.example.garden.repository.stream.StreamRepository
+import com.example.garden.repository.stream.YouTubeCookies
 import com.example.garden.utils.UserMessages
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
-import javax.net.ssl.SSLException
 
 data class YtDlpState(
     val version: String? = null,
@@ -34,12 +36,15 @@ class MusicSettingsViewModel(
     private val settingsManager: SettingsManager,
     private val authManager: AuthManager,
     private val streamRepository: StreamRepository,
+    private val youTubeCookies: YouTubeCookies,
     private val messages: UserMessages
 ) : ViewModel() {
 
     val lyricsPriority: Flow<LyricsPriority> = settingsManager.lyricsPriority
 
     val hasListenBrainzToken: Flow<Boolean> = authManager.hasListenBrainzToken
+
+    val isYouTubeSignedIn: StateFlow<Boolean> = youTubeCookies.isSignedIn
 
     private val _ytDlp = MutableStateFlow(YtDlpState())
     val ytDlp: StateFlow<YtDlpState> = _ytDlp.asStateFlow()
@@ -54,6 +59,23 @@ class MusicSettingsViewModel(
             authManager.saveListenBrainzToken(token)
             messages.resetTokenMessage()
         }
+    }
+
+    /** @param cookieHeader cookie YouTube из WebView */
+    fun saveYouTubeLogin(cookieHeader: String, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            if (youTubeCookies.save(cookieHeader)) {
+                messages.show(R.string.youTubeLoginSaved)
+                onSaved()
+            } else {
+                messages.show(R.string.youTubeLoginNotFinished)
+            }
+        }
+    }
+
+    fun signOutOfYouTube() {
+        CookieManager.getInstance().removeAllCookies(null)
+        viewModelScope.launch { youTubeCookies.clear() }
     }
 
     fun loadYtDlpVersion() {

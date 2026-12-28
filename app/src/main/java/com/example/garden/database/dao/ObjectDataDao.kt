@@ -60,6 +60,13 @@ interface ObjectDataDao {
     @Query("SELECT * FROM objectData WHERE externalId IN (:externalIds) AND elementType = :elementType AND link NOT LIKE 'insert:%'")
     suspend fun getByExternalIds(externalIds: List<String>, elementType: ElementType): List<ObjectEntity>
 
+    @Query("SELECT * FROM objectData WHERE externalId = :externalId AND elementType = :elementType AND link NOT LIKE 'insert:%' LIMIT 1")
+    fun observeByExternalId(externalId: String, elementType: ElementType): Flow<ObjectEntity?>
+
+    /** Имя типа карточки или null, если карточки больше нет */
+    @Query("SELECT elementType FROM objectData WHERE id = :id LIMIT 1")
+    fun observeElementType(id: Long): Flow<String?>
+
     @Query("SELECT * FROM objectData WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<ObjectEntity>
 

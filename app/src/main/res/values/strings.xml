@@ -421,4 +421,58 @@
 
     <string name="settingsYtDlpErrorEngine">Ошибка Engine: %1$s</string>
     <string name="settingsYtDlpErrorOther">Странная ошибка: %1$s</string>
+
+    <!-- Загрузки -->
+    <string name="download">Скачать</string>
+    <string name="downloadsTitle">Загрузки</string>
+    <string name="downloading">Скачивается</string>
+    <string name="downloadConfirmTitle">Продолжить?</string>
+    <string name="downloadWillBecomeLocal">Данная карточка станет локальной</string>
+    <string name="downloadCount">Будет скачано: %1$s</string>
+    <string name="downloadPreparing">Смотрим, что можно скачать</string>
+    <string name="downloadChooseTranslation">Какой перевод скачать?</string>
+    <string name="downloadAnyTeam">любая команда</string>
+    <string name="downloadNoLinks">Нет ссылки: %1$s</string>
+    <string name="downloadNoLinksHint">Впишите ссылки на YouTube. Треки без ссылки не скачаются</string>
+    <string name="downloadSkipOthers">Скачать без них</string>
+    <string name="downloadNothing">Скачивать нечего</string>
+    <string name="downloadAdded">Добавлено в загрузки</string>
+    <string name="downloadQueued">В очереди</string>
+    <string name="downloadStarting">Начинается</string>
+    <string name="downloadPercent">%1$d%%</string>
+    <string name="downloadFailed">Не удалось скачать</string>
+    <string name="downloadRetry">Повторить</string>
+    <string name="downloadCancelAll">Отменить все</string>
+    <plurals name="episodesCount">
+        <item quantity="one">%d эпизод</item>
+        <item quantity="few">%d эпизода</item>
+        <item quantity="many">%d эпизодов</item>
+        <item quantity="other">%d эпизода</item>
+    </plurals>
+    <plurals name="chaptersCount">
+        <item quantity="one">%d глава</item>
+        <item quantity="few">%d главы</item>
+        <item quantity="many">%d глав</item>
+        <item quantity="other">%d главы</item>
+    </plurals>
+
+    <!-- Сохранение карточек -->
+    <string name="cardSaved">Карточка в «Сохранённом»</string>
+    <string name="shareNotYouTube">Нужна ссылка на трек или альбом YouTube</string>
+    <string name="shareStarted">Узнаём, что по ссылке</string>
+    <string name="shareSaved">Карточка в «Сохранённом», файлы скачиваются</string>
+    <string name="shareFailed">Не удалось открыть ссылку YouTube</string>
+
+    <!-- Вход в YouTube -->
+    <string name="settingsYouTubeLogin">Вход в YouTube</string>
+    <string name="settingsYouTubeLoginHint">Нужен, если YouTube просит подтвердить, что вы не бот. YouTube может ограничить аккаунт, через который скачивают, поэтому лучше взять отдельный</string>
+    <string name="youTubeSignedIn">Вход выполнен</string>
+    <string name="youTubeSignedOut">Вход не выполнен</string>
+    <string name="youTubeLogin">Войти</string>
+    <string name="youTubeLoginHint">Войдите в аккаунт и нажмите «Готово»</string>
+    <string name="youTubeLoginDone">Готово</string>
+    <string name="youTubeLoginSaved">Вход в YouTube сохранён</string>
+    <string name="youTubeLoginNotFinished">Сначала войдите в аккаунт</string>
+    <string name="musicErrorSignIn">YouTube просит подтвердить, что вы не бот. Войдите в него в настройках или смените VPN</string>
+    <string name="musicSearchingSimilar">У трека нет ссылки, ищем похожее</string>
 </resources>

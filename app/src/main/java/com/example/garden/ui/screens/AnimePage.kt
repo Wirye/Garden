@@ -1,5 +1,6 @@
 package com.example.garden.ui.screens
 
+import android.graphics.Color as AndroidColor
 import android.os.Parcelable
 import android.util.Log
 import androidx.compose.animation.animateColorAsState
@@ -103,11 +104,13 @@ import com.example.garden.database.entities.GenreYear
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.YearSezon
+import com.example.garden.repository.downloads.toDownloadRequest
 import com.example.garden.ui.components.AppAsyncImage
 import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CardPreview
 import com.example.garden.ui.components.CardWatchedProgressLine
 import com.example.garden.ui.components.CloseButton
+import com.example.garden.ui.components.DownloadMenu
 import com.example.garden.ui.components.DropDownMenuWithBlur
 import com.example.garden.ui.components.HelpDialog
 import com.example.garden.ui.components.PopupMenuItem
@@ -128,6 +131,7 @@ import com.example.garden.ui.utils.clearFocus
 import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.getCardWidth
 import com.example.garden.ui.utils.getLargeCardWidth
+import com.example.garden.ui.utils.rememberSavedCard
 import com.example.garden.ui.utils.toDp
 import com.example.garden.ui.utils.toEpisodeInfo
 import com.example.garden.utils.isLocalId
@@ -139,15 +143,14 @@ import com.example.garden.viewmodel.MainViewModel
 import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.github.wirye.anilibriakt.model.Episode
+import java.io.File
+import java.util.Collections.min
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.parcelize.Parcelize
-import java.io.File
-import java.util.Collections.min
-import kotlin.time.Duration.Companion.seconds
-import android.graphics.Color as AndroidColor
 
 private const val HeaderItemsCount = 3
 private const val MaxColumns = 6
@@ -174,9 +177,10 @@ fun AnimePage(
     resultSenderViewModel: ResultSenderViewModel,
     objectLinksViewModel: ObjectLinksViewModel,
     closePage: () -> Unit,
-    onOpenEpisode: (List<EpisodeInfo>, Int?, String) -> Unit = { _, _, _ -> },
+    onOpenEpisode: (ObjectData.Card.Anime, List<EpisodeInfo>, Int?, String) -> Unit,
     onOpenCard: (ObjectData.Card.Anime) -> Unit = {},
-    getPageActions: (ObjectData.Card) -> List<CardExtraAction>
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>,
+    onDownloadEpisode: (ObjectData.Card.Anime, EpisodeInfo) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -211,13 +215,8 @@ fun AnimePage(
         }
     }
 
-    val entity =
-        if (layer.card.id.isLocalId() && (layer.card.id.toLongId() != 0L || layer.card.id.toLongId() != -1L))
-            (mainViewModel.getObjectByIdAsFlow(layer.card.id.toLongId())
-                .collectAsStateWithLifecycle(initialValue = null).value)
-        else null
-
-    val card= (entity?.info?.injectLocalObjectEntityData(entity) as? ObjectData.Card.Anime) ?: layer.card
+    // веб-карточка становится локальной, как только её сохранят
+    val card = mainViewModel.rememberSavedCard(layer.card)
 
     // лайки уходят в аккаунт только по anilibriaCardId, а серии и связанное берутся и по автоматической связи
     val releaseId = card.anilibriaCardId ?: card.externalId?.toLongOrNull()
@@ -249,7 +248,8 @@ fun AnimePage(
         }
     }
 
-    var episodes by remember(card) { mutableStateOf<ListState<EpisodeInfo>>(ListState.Loading()) }
+    // карточка меняется после каждой скачанной серии: список при этом остаётся на экране и обновляется на месте
+    var episodes by remember(card.id) { mutableStateOf<ListState<EpisodeInfo>>(ListState.Loading()) }
     val continueWith by remember(episodes) { mutableStateOf(episodes.continueWith()) }
 
     var isInFavourite by remember(Unit) { mutableStateOf(Pair(false, false)) }
@@ -270,8 +270,8 @@ fun AnimePage(
 
     suspend fun updateFavourite(newValue: Boolean) {
         isInFavourite = isInFavourite.copy(first = newValue)
-        if (card.anilibriaCardId == null && layer.card.id.isLocalId() && layer.card.id.toLongId() != 0L && layer.card.id.toLongId() != -1L) {
-            mainViewModel.updateFavourite(layer.card.id.toLongId(), newValue)
+        if (card.anilibriaCardId == null && card.id.isLocalId() && card.id.toLongId() > 0L) {
+            mainViewModel.updateFavourite(card.id.toLongId(), newValue)
         } else if (card.anilibriaCardId != null) {
             if (newValue) {
                 AniLibriaClient.account.favorites.addReleaseToFavorites(card.anilibriaCardId)
@@ -599,7 +599,7 @@ fun AnimePage(
                                 if (eps is ListState.Loaded && continueWith.first != -1) {
                                     val key = ResultKeys.getEpisodesPlayerClosedKey()
                                     playerClosedKey = key
-                                    onOpenEpisode(eps.episodes, continueWith.first, key)
+                                    onOpenEpisode(card, eps.episodes, continueWith.first, key)
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -912,7 +912,7 @@ fun AnimePage(
                                         tick()
                                         val key = ResultKeys.getEpisodesPlayerClosedKey()
                                         playerClosedKey = key
-                                        onOpenEpisode(state.episodes, episode.position, key)
+                                        onOpenEpisode(card, state.episodes, episode.position, key)
                                     }
                             ) {
                                 AppAsyncImage(
@@ -962,6 +962,13 @@ fun AnimePage(
                                         progress = { if (episode.watched) 1f else episode.positionPr },
                                     )
                                 }
+
+                                DownloadMenu(
+                                    isAvailable = episode.toDownloadRequest() != null,
+                                    onDownload = { onDownloadEpisode(card, episode) },
+                                    tint = Color.White,
+                                    modifier = Modifier.align(Alignment.TopEnd)
+                                )
                             }
                         }
                     } else {
@@ -973,9 +980,16 @@ fun AnimePage(
                                         tick()
                                         val key = ResultKeys.getEpisodesPlayerClosedKey()
                                         playerClosedKey = key
-                                        onOpenEpisode(state.episodes, episode.position, key)
+                                        onOpenEpisode(card, state.episodes, episode.position, key)
                                     }
-                            ) { EpisodePreview(episode) }
+                            ) {
+                                EpisodePreview(episode)
+                                DownloadMenu(
+                                    isAvailable = episode.toDownloadRequest() != null,
+                                    onDownload = { onDownloadEpisode(card, episode) },
+                                    modifier = Modifier.align(Alignment.CenterEnd)
+                                )
+                            }
                         }
                     }
                 }

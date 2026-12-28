@@ -22,6 +22,7 @@ import com.example.garden.database.entities.CollectionType
 import com.example.garden.repository.queue.QueueEntry
 import com.example.garden.repository.queue.QueueStart
 import com.example.garden.repository.stream.StreamException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +30,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.seconds
 
 /** Сколько треков подряд можно пропустить из-за ошибок, прежде чем остановиться */
 private const val MAX_SKIPPED_IN_ROW = 3
@@ -195,6 +195,12 @@ class MusicPlaybackService : MediaSessionService() {
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
         if (isNetworkError) {
             app.messages.show(R.string.musicErrorNoNetwork)
+            return
+        }
+
+        // YouTube просит войти: со следующими треками будет то же самое, поэтому очередь не перебираем
+        if (streamError is StreamException.SignInRequired) {
+            app.messages.show(R.string.musicErrorSignIn)
             return
         }
 

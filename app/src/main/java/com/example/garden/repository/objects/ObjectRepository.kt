@@ -32,6 +32,11 @@ interface ObjectRepository {
     fun getCardsByParentId(parentId: Long) : Flow<List<ObjectEntity>>
     fun getCarouselsByPage(page: PageType): Flow<List<ObjectEntity>>
     suspend fun justUpsertObject(entity: ObjectEntity): Long
+    /** Изменить данные карточки, не потеряв того, что в это же время записал кто-то другой. null: ничего не менять */
+    suspend fun updateInfo(id: Long, update: (ObjectData) -> ObjectData?)
+    fun observeByExternalId(externalId: String, elementType: ElementType): Flow<ObjectEntity?>
+    /** Имя типа карточки или null, если карточки больше нет */
+    fun observeElementType(id: Long): Flow<String?>
     suspend fun getCardByAniLibriaCardId(anilibriaCardId: Long): ObjectEntity?
     suspend fun getCardByMangaDexCardId(mangaDexCardId: String): ObjectEntity?
     suspend fun getByExternalId(externalId: String, elementType: ElementType): ObjectEntity?

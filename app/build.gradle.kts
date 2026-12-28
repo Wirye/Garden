@@ -126,5 +126,6 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.listenBrainz.kt)
     implementation(libs.ktor.client.core)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.youtubedl.android)
 }

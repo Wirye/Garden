@@ -19,6 +19,9 @@ data class WebAlbum(
 )
 
 /** Музыка из сети: MusicBrainz, ListenBrainz и аватарки Deezer. Ответы живут в памяти, пока работает приложение. */
+/** Начало ключей, под которыми запоминаются похожие артисты, для [MusicWebRepository.forget] */
+const val ARTIST_RADIO_CACHE = "artistRadio:"
+
 interface MusicWebRepository {
     suspend fun searchTracks(query: String, limit: Int = 15): Result<List<ObjectEntity>>
     suspend fun searchAlbums(query: String, limit: Int = 15): Result<List<ObjectEntity>>
@@ -46,6 +49,8 @@ interface MusicWebRepository {
     suspend fun getArtistReleaseGroups(mbid: String, offset: Int = 0): Result<SearchResult<ReleaseGroup>>
 
     suspend fun getTopRecordings(artistMbid: String): Result<List<TopRecording>>
+    /** Что за последний месяц слушали чаще всего на всём ListenBrainz. Токен не нужен */
+    suspend fun getPopularRecordings(): Result<List<TopRecording>>
     suspend fun getTopReleaseGroups(artistMbid: String): Result<List<TopReleaseGroup>>
     suspend fun getArtistRadio(artistMbid: String): Result<List<RadioArtist>>
     suspend fun getTagsRadio(tags: List<String>): Result<List<TagRadioRecording>>

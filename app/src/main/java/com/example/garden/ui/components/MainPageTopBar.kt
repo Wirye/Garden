@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import com.example.garden.R
 import com.example.garden.ui.components.icons.AddIco
+import com.example.garden.ui.components.icons.DownloadIco2
 import com.example.garden.ui.components.icons.EditIco
 import com.example.garden.ui.components.icons.MoreVertIco
 import com.example.garden.ui.components.icons.SaveIco
@@ -59,6 +60,8 @@ fun MainPageTopBar(
     heightState: (Dp) -> Unit = {},
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    /** null, если ничего не скачивается: тогда кнопки нет */
+    onDownloads: (() -> Unit)? = null,
     onAddCarousel: () -> Unit,
     onSavedPage: () -> Unit,
     onEdit: () -> Unit
@@ -141,6 +144,22 @@ fun MainPageTopBar(
                             tint = MaterialTheme.colorScheme.onBackground,
                             contentDescription = null
                         )
+                    }
+                    if (onDownloads != null) {
+                        IconButton(
+                            enabled = active,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                onDownloads()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = DownloadIco2,
+                                modifier = Modifier.size(MaterialTheme.dimens.iconLarge),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                contentDescription = stringResource(R.string.downloadsTitle)
+                            )
+                        }
                     }
                     IconButton(
                         enabled = active,

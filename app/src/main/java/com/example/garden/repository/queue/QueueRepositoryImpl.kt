@@ -155,7 +155,11 @@ class QueueRepositoryImpl(
     }
 
     override suspend fun findRadioTrack(artist: ArtistRef): ObjectData.Card.Music? =
-        recommendationRepository.recommend(RecommendationSeed(listOf(artist)), emptyList()).firstOrNull()
+        recommendationRepository.recommend(RecommendationSeed(listOf(artist)), emptyList(), withPopular = false)
+            .firstOrNull()
+
+    override suspend fun findSimilarTrack(card: ObjectData.Card.Music): ObjectData.Card.Music? =
+        recommendationRepository.recommend(seedOf(card, radioArtist = null), exclude = listOf(card)).firstOrNull()
 
     override suspend fun playNext(card: ObjectData.Card.Music) {
         updater.insertIntoQueue(card, afterId = _currentId.value)
@@ -179,19 +183,17 @@ class QueueRepositoryImpl(
             val needed = amount(queue.lastIndex - index)
             if (needed <= 0) return@launch
 
-            recommendationRepository.recommend(seedOf(current), queue.map { it.card })
+            val radioArtist = prefs.getString(KEY_RADIO_ARTIST, null)?.let { parseArtistRef(it) }
+            recommendationRepository.recommend(seedOf(current, radioArtist), queue.map { it.card })
                 .take(needed)
                 .collect { updater.appendToQueue(listOf(it)) }
         }
     }
 
-    private fun seedOf(track: ObjectData.Card.Music): RecommendationSeed {
-        val radioArtist = prefs.getString(KEY_RADIO_ARTIST, null)?.let { parseArtistRef(it) }
-        return RecommendationSeed(
-            artists = radioArtist?.let { listOf(it) } ?: track.artistRefs(),
-            genres = if (radioArtist != null) emptyList() else track.genre.filterIsInstance<MusicGenre>()
-        )
-    }
+    private fun seedOf(track: ObjectData.Card.Music, radioArtist: ArtistRef?) = RecommendationSeed(
+        artists = radioArtist?.let { listOf(it) } ?: track.artistRefs(),
+        genres = if (radioArtist != null) emptyList() else track.genre.filterIsInstance<MusicGenre>()
+    )
 
     // ───────────────────────────── позиция ─────────────────────────────
 

@@ -314,8 +314,8 @@ fun MangaReaderScreen(
         val loaded: ChapterContent = when (t) {
             is LocalTranslation -> ChapterContent.Ready(
                 pages = chapter.pages.sortedBy { it.position }.mapNotNull { page ->
-                    (page.variants.firstOrNull { it.language == t.language } ?: page.variants.firstOrNull())
-                        ?.content?.toModel()
+                    // у переводов бывает разное число страниц: чужие в конец главы не добавляем
+                    page.variants.firstOrNull { it.language == t.language }?.content?.toModel()
                 },
                 web = null
             )

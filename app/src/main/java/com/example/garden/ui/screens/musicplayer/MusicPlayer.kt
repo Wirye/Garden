@@ -174,6 +174,7 @@ fun MusicPlayer(
     onOpenArtist: (rawArtist: String) -> Unit,
     modifier: Modifier = Modifier,
     onToggleFavourite: (ObjectData.Card.Music) -> Unit = {},
+    onDownload: (ObjectData.Card.Music) -> Unit = {},
     musicPlayerViewModel: MusicPlayerViewModel = viewModel(),
 ) {
     val layer = layersViewModel.musicPlayerLayer ?: return
@@ -510,6 +511,7 @@ fun MusicPlayer(
                 favouriteOverride = !favourite
                 onToggleFavourite(track)
             },
+            onDownload = { onDownload(track) },
             onOpenLyrics = { togglePanel(PlayerPanel.Lyrics) },
             onOpenQueue = { if (layoutInfo.queueAvailable) togglePanel(PlayerPanel.Queue) },
             onOpenArtist = onOpenArtist,

@@ -180,7 +180,8 @@ class MusicPagesViewModel(
     }
 
     /** По популярности из ListenBrainz, а без неё новые первыми. Ссылки на YouTube берутся из первых 100 записей. */
-    private suspend fun getArtistTracks(mbid: String): Result<List<ObjectData.Card.Music>> {
+    private suspend fun getArtistTracks(mbid: String): Result<List<ObjectData.Card.Music>> = coroutineScope {
+        val topRequest = async { musicWebRepository.getTopRecordings(mbid) }
         val response = musicWebRepository.getArtistRecordings(mbid)
         val page = response.getOrNull()
         val recordings = page?.items.orEmpty()
@@ -188,9 +189,9 @@ class MusicPagesViewModel(
         // записей не больше страницы: значит, ссылки проверены у всех
         val isComplete = page != null && page.total <= recordings.size
 
-        val top = musicWebRepository.getTopRecordings(mbid).getOrNull().orEmpty()
+        val top = topRequest.await().getOrNull().orEmpty()
         if (top.isNotEmpty()) {
-            return Result.success(top.mapIndexed { index, recording ->
+            return@coroutineScope Result.success(top.mapIndexed { index, recording ->
                 val card = recording.toMusicCard(index)
                 val found = byId[recording.recordingMbid]?.toMusicCard(index, linksLoaded = true)
                 card.copy(
@@ -201,11 +202,11 @@ class MusicPagesViewModel(
                 )
             })
         }
-        response.onFailure { return Result.failure(it) }
+        response.onFailure { return@coroutineScope Result.failure(it) }
         // одну песню издают много раз: в списке по дате нужна только последняя запись
         val latest = recordings.newestFirst().distinctBy { it.title.orEmpty().normalizeForMatch() }
         val covers = musicWebRepository.getRecordingCovers(latest.map { it.id })
-        return Result.success(latest.mapIndexed { index, recording ->
+        Result.success(latest.mapIndexed { index, recording ->
             val card = recording.toMusicCard(index, linksLoaded = true)
             card.copy(image = covers[recording.id] ?: card.image)
         })

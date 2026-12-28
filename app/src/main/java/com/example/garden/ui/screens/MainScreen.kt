@@ -95,31 +95,38 @@ import com.example.garden.ui.components.AniLibriaReLoginAskBottomSheet
 import com.example.garden.ui.components.CardChoice
 import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CarouselChildsEdit
+import com.example.garden.ui.components.DownloadDialogs
 import com.example.garden.ui.components.MainPageBottomBar
 import com.example.garden.ui.components.MainPageTopBar
 import com.example.garden.ui.components.PageChildsEdit
 import com.example.garden.ui.components.icons.AddIco
+import com.example.garden.ui.components.icons.DownloadIco
 import com.example.garden.ui.components.icons.EyeOffIco
 import com.example.garden.ui.components.icons.FolderIco
 import com.example.garden.ui.components.icons.LinkOffIco
 import com.example.garden.ui.components.icons.PlaylistPlayIco
+import com.example.garden.ui.components.icons.SaveIco
 import com.example.garden.ui.screens.musicplayer.MusicPlayer
 import com.example.garden.ui.theme.LocalWindowInfo
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
+import com.example.garden.ui.utils.RequestNotificationPermissionOnce
 import com.example.garden.ui.utils.availableCardTypes
 import com.example.garden.ui.utils.hazeSourcesForUpperLayers
 import com.example.garden.ui.utils.toLayerCreateCardPage
 import com.example.garden.ui.utils.toLayerCreateCarouselPage
 import com.example.garden.ui.utils.toObjectData
 import com.example.garden.utils.UserMessages
+import com.example.garden.utils.canBeDownloaded
 import com.example.garden.utils.getElementType
 import com.example.garden.utils.isAutoLinked
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.isUnavailable
+import com.example.garden.utils.isWebId
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.withMediaDuration
 import com.example.garden.viewmodel.AuthViewModel
+import com.example.garden.viewmodel.DownloadsViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MainViewModel
 import com.example.garden.viewmodel.MusicPagesViewModel
@@ -137,13 +144,13 @@ import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.milliseconds
 
 class HazeLayers(
     val mainScreen: HazeState = HazeState(),
@@ -167,6 +174,7 @@ fun MainScreen(
     objectLinksViewModel: ObjectLinksViewModel,
     musicPagesViewModel: MusicPagesViewModel,
     musicSettingsViewModel: MusicSettingsViewModel,
+    downloadsViewModel: DownloadsViewModel,
     authManager: AuthManager,
     messages: UserMessages
 ) {
@@ -290,7 +298,8 @@ fun MainScreen(
                                 searchViewModel = searchViewModel,
                                 objectLinksViewModel = objectLinksViewModel,
                                 musicPagesViewModel = musicPagesViewModel,
-                                musicSettingsViewModel = musicSettingsViewModel
+                                musicSettingsViewModel = musicSettingsViewModel,
+                                downloadsViewModel = downloadsViewModel
                             )
                         }
                     }
@@ -372,12 +381,25 @@ fun MainScreen(
                             layersViewModel.openLayer(ArtistPage(card = artist))
                         }
                     },
+                    onDownload = { track ->
+                        coroutine.launch {
+                            // строка очереди помнит трек таким, каким он был при запуске
+                            val saved = track.id.takeIf { it.isLocalId() }
+                                ?.let { mainViewModel.getRootObjectById(it.toLongId()) as? ObjectData.Card.Music }
+                            downloadsViewModel.download(saved ?: track)
+                        }
+                    },
                     onToggleFavourite = { track ->
                         coroutine.launch {
                             mainViewModel.updateFavourite(track.id.toLongId(), !track.favourite)
                         }
                     }
                 )
+
+                val downloads by downloadsViewModel.downloads.collectAsStateWithLifecycle()
+                if (downloads.isNotEmpty()) RequestNotificationPermissionOnce()
+
+                DownloadDialogs(downloadsViewModel)
 
                 Box {
                     if (isReLoginSheetVisible) {
@@ -419,7 +441,8 @@ private fun LayerContent(
     searchViewModel: SearchViewModel,
     objectLinksViewModel: ObjectLinksViewModel,
     musicPagesViewModel: MusicPagesViewModel,
-    musicSettingsViewModel: MusicSettingsViewModel
+    musicSettingsViewModel: MusicSettingsViewModel,
+    downloadsViewModel: DownloadsViewModel
 ) {
     val mainViewModel: MainViewModel = viewModel()
     val musicPlayerViewModel: MusicPlayerViewModel = viewModel()
@@ -471,7 +494,9 @@ private fun LayerContent(
                 is ObjectData.Card.Playlist -> layersViewModel.openLayer(PlaylistPage(card = card))
 
                 is ObjectData.Card.Music -> {
-                    playFirst(listOf(card)) { QueueSource.Single }
+                    musicPlayerViewModel.playOrSimilar(card) { track ->
+                        layersViewModel.openLayer(MusicPlayer(card = track))
+                    }
                     // прослушивание засчитывает сервис, а не нажатие
                     return@launch
                 }
@@ -490,6 +515,29 @@ private fun LayerContent(
                     titleId = R.string.playNext,
                     icon = PlaylistPlayIco,
                     onClick = { musicPlayerViewModel.playNext(card) }
+                )
+            )
+        }
+        if (card.id.isWebId()) {
+            add(
+                CardExtraAction(
+                    titleId = R.string.save,
+                    icon = SaveIco,
+                    onClick = { downloadsViewModel.save(card) }
+                )
+            )
+        }
+        if (card.canBeDownloaded) {
+            add(
+                CardExtraAction(
+                    titleId = R.string.download,
+                    icon = DownloadIco,
+                    onClick = {
+                        coroutineScope.launch {
+                            // в карусели может лежать ссылка на карточку, а меняется всегда оригинал
+                            downloadsViewModel.download(findLocalVersion(card) ?: card)
+                        }
+                    }
                 )
             )
         }
@@ -707,8 +755,12 @@ private fun LayerContent(
                         )
                     }
 
+                    val downloads by downloadsViewModel.downloads.collectAsStateWithLifecycle()
                     MainPage(
                         isSupportCreating = true,
+                        onDownloads = if (downloads.isEmpty()) null else {
+                            { layersViewModel.openLayer(Downloads()) }
+                        },
                         viewModel = mainViewModel,
                         layer = layer,
                         isTopLayer = isTopLayer,
@@ -805,16 +857,17 @@ private fun LayerContent(
                         resultSenderViewModel = resultSenderViewModel,
                         objectLinksViewModel = objectLinksViewModel,
                         closePage = closeLayer,
-                        onOpenEpisode = { episodes, epNum, key ->
+                        onDownloadEpisode = downloadsViewModel::download,
+                        onOpenEpisode = { card, episodes, epNum, key ->
                             layersViewModel.openLayer(
                                 layer = VideoPlayer(
                                     resultKey = key,
                                     episodesList = episodes,
-                                    titleName = layer.card.name,
-                                    cardId = layer.card.id.toLongId(),
-                                    anilibriaCardId = layer.card.anilibriaCardId,
+                                    titleName = card.name,
+                                    cardId = card.id.toLongId(),
+                                    anilibriaCardId = card.anilibriaCardId,
                                     startEpisodePosition = epNum,
-                                    lastVoiceName = layer.card.lastVoiceName
+                                    lastVoiceName = card.lastVoiceName
                                 )
                             )
                         },
@@ -960,6 +1013,16 @@ private fun LayerContent(
                     )
                 }
 
+                is Downloads -> DownloadsScreen(
+                    viewModel = downloadsViewModel,
+                    onClose = closeLayer
+                )
+
+                is YouTubeLoginPage -> YouTubeLoginPage(
+                    onSave = { cookies -> musicSettingsViewModel.saveYouTubeLogin(cookies, onSaved = closeLayer) },
+                    onClose = closeLayer
+                )
+
                 is AboutAppPage -> {
                     AboutAppScreen(
                         onClose = closeLayer
@@ -972,16 +1035,17 @@ private fun LayerContent(
                     resultSenderViewModel = resultSenderViewModel,
                     objectLinksViewModel = objectLinksViewModel,
                     closePage = { closeLayer() },
-                    onOpenChapter = { chapters, start, key ->
+                    onDownloadChapter = downloadsViewModel::download,
+                    onOpenChapter = { card, chapters, start, key ->
                         layersViewModel.openLayer(
                             MangaReader(
                                 chapters = chapters,
-                                title = layer.card.name,
-                                cardId = (layer.card.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0 }) ?: -1L,
+                                title = card.name,
+                                cardId = (card.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0 }) ?: -1L,
                                 startChapterPosition = start,
-                                lastTranslation = layer.card.lastTranslation,
+                                lastTranslation = card.lastTranslation,
                                 resultKey = key,
-                                mangaDexCardId = layer.card.mangadexCardId
+                                mangaDexCardId = card.mangadexCardId
                             )
                         )
                     },
@@ -1103,7 +1167,8 @@ private fun LayerScreen(
     searchViewModel: SearchViewModel,
     objectLinksViewModel: ObjectLinksViewModel,
     musicPagesViewModel: MusicPagesViewModel,
-    musicSettingsViewModel: MusicSettingsViewModel
+    musicSettingsViewModel: MusicSettingsViewModel,
+    downloadsViewModel: DownloadsViewModel
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -1311,7 +1376,8 @@ private fun LayerScreen(
                 searchViewModel = searchViewModel,
                 objectLinksViewModel = objectLinksViewModel,
                 musicPagesViewModel = musicPagesViewModel,
-                musicSettingsViewModel = musicSettingsViewModel
+                musicSettingsViewModel = musicSettingsViewModel,
+                downloadsViewModel = downloadsViewModel
             )
         }
     }

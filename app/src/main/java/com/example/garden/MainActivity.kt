@@ -1,5 +1,6 @@
 package com.example.garden
 
+import android.content.Intent
 import android.os.Bundle
 import android.os.Parcelable
 import androidx.activity.ComponentActivity
@@ -37,10 +38,11 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.PlayListType
 import com.example.garden.database.entities.SizeType
-import com.example.garden.repository.music.createLoggingHttpClient
 import com.example.garden.repository.artists.ArtistsRepository
 import com.example.garden.repository.artists.ArtistsRepositoryImpl
 import com.example.garden.repository.auth.AuthRepositoryImpl
+import com.example.garden.repository.downloads.DownloadPlanner
+import com.example.garden.repository.music.createLoggingHttpClient
 import com.example.garden.repository.objectLinks.ObjectLinksRepositoryImpl
 import com.example.garden.repository.objects.ObjectRepositoryImpl
 import com.example.garden.repository.recentQueries.RecentQueriesRepositoryImpl
@@ -53,6 +55,7 @@ import com.example.garden.ui.screens.PageWithSearchInput
 import com.example.garden.ui.theme.GardenTheme
 import com.example.garden.utils.getValidLayerId
 import com.example.garden.viewmodel.AuthViewModel
+import com.example.garden.viewmodel.DownloadsViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MainViewModel
 import com.example.garden.viewmodel.MusicPagesViewModel
@@ -68,6 +71,8 @@ import com.github.wirye.anilibriakt.AniLibriaClient
 import com.github.wirye.lrclibkt.LrclibClient
 import com.github.wirye.mangaDexKt.MangaDexClient
 import com.github.wirye.musicBrainzkt.MusicBrainzClient
+import java.io.IOException
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 
@@ -180,6 +185,16 @@ sealed class Layer(
 
     @Parcelize
     data class AniLibertyLoginPage(
+        val nothing: Int = 0
+    ) : Layer()
+
+    @Parcelize
+    data class Downloads(
+        val nothing: Int = 0
+    ) : Layer()
+
+    @Parcelize
+    data class YouTubeLoginPage(
         val nothing: Int = 0
     ) : Layer()
 
@@ -341,6 +356,8 @@ class MainActivity : ComponentActivity() {
                     matchingRepository = app.matchingRepository,
                     historyRepository = app.historyRepository,
                     webObjectsUpdater = app.webObjectsUpdater,
+                    downloadRepository = app.downloadRepository,
+                    skipMarksRepository = app.skipMarksRepository,
                     applicationScope = app.applicationScope
                 ) as T
             }
@@ -402,7 +419,29 @@ class MainActivity : ComponentActivity() {
                 settingsManager = app.settingsManager,
                 authManager = authManager,
                 streamRepository = app.streamRepository,
+                youTubeCookies = app.youTubeCookies,
                 messages = app.messages
+            )
+        }
+    }
+
+    private val downloadsViewModel: DownloadsViewModel by viewModels {
+        customViewModelFactory {
+            DownloadsViewModel(
+                repository = app.downloadRepository,
+                savedCardsRepository = app.savedCardsRepository,
+                planner = DownloadPlanner(
+                    musicWebRepository = app.musicWebRepository,
+                    aniLibria = { AniLibriaClient },
+                    mangaDex = { MangaDexClient },
+                    getAlbumTracks = { album ->
+                        val page = musicPagesViewModel.getAlbumPage(album).last()
+                        if (page.isFailed) throw IOException("Не удалось загрузить альбом")
+                        page.tracks
+                    }
+                ),
+                messages = app.messages,
+                applicationScope = app.applicationScope
             )
         }
     }
@@ -421,6 +460,8 @@ class MainActivity : ComponentActivity() {
         // при повороте экрана списки заново не собираем
         if (savedInstanceState == null) {
             app.applicationScope.launch { app.webObjectsUpdater.updateAll() }
+            app.applicationScope.launch { app.downloadRepository.cleanUp() }
+            importShared(intent)
         }
         /**/
 
@@ -454,6 +495,7 @@ class MainActivity : ComponentActivity() {
                             objectLinksViewModel = objectLinksViewModel,
                             musicPagesViewModel = musicPagesViewModel,
                             musicSettingsViewModel = musicSettingsViewModel,
+                            downloadsViewModel = downloadsViewModel,
                             authManager = authManager,
                             messages = app.messages
                         )
@@ -461,5 +503,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        importShared(intent)
+    }
+
+    /** «Поделиться» ссылкой на трек или альбом YouTube */
+    private fun importShared(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        // приложение открыли из списка недавних: этой ссылкой уже делились раньше
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        app.applicationScope.launch { app.youTubeImporter.import(text) }
     }
 }

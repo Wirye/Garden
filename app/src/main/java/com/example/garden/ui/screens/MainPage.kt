@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -75,6 +79,7 @@ import com.example.garden.ui.components.DropDownMenuWithBlur
 import com.example.garden.ui.components.FullScreenBlobs
 import com.example.garden.ui.components.MainPageTopBar
 import com.example.garden.ui.components.PopupMenuItem
+import com.example.garden.ui.components.ShapesPullToRefreshIndicator
 import com.example.garden.ui.components.icons.AddIco
 import com.example.garden.ui.components.icons.ChevronForwardText
 import com.example.garden.ui.components.icons.DeleteIco
@@ -94,11 +99,13 @@ import com.example.garden.utils.isLocalId
 import com.example.garden.utils.toLongId
 import com.example.garden.viewmodel.CarouselState
 import com.example.garden.viewmodel.MainViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.abs
 import kotlin.math.round
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("FrequentlyChangingValue")
 @Composable
 fun MainPage(
@@ -110,6 +117,8 @@ fun MainPage(
     bottomBarHeight: Dp,
     openGlobalSearch: () -> Unit,
     openSettings: () -> Unit,
+    /** null, если ничего не скачивается */
+    onDownloads: (() -> Unit)?,
     openCreateCardPage: (String, CarouselType) -> Unit,
     openCreateCarouselPage: () -> Unit,
     openEditCarouselPage: (ObjectData.Carousel) -> Unit,
@@ -166,6 +175,11 @@ fun MainPage(
         }")
     }
 
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val pullState = rememberPullToRefreshState()
+    var isRefreshing by remember { mutableStateOf(false) }
+
     val arrangementSpacing = MaterialTheme.spacing.extraLarge
     Box(
         modifier = Modifier
@@ -216,7 +230,22 @@ fun MainPage(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
+                        .pullToRefresh(
+                            isRefreshing = isRefreshing,
+                            state = pullState,
+                            onRefresh = {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                isRefreshing = true
+                                coroutineScope.launch {
+                                    try {
+                                        viewModel.refreshCollections()
+                                    } finally {
+                                        isRefreshing = false
+                                    }
+                                }
+                            }
+                        )
                         .nestedScroll(topBarState.nestedScrollConnection),
                     verticalArrangement = Arrangement.spacedBy(arrangementSpacing),
                 ) {
@@ -366,6 +395,14 @@ fun MainPage(
             }
         }
 
+        ShapesPullToRefreshIndicator(
+            state = pullState,
+            isRefreshing = isRefreshing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topBarHeight)
+        )
+
         MainPageTopBar(
             offsetPx = {
                 if (listState.firstVisibleItemIndex == 0) topBarState.barOffsetPx.coerceAtLeast(
@@ -379,6 +416,7 @@ fun MainPage(
             isStrokeVisible = isStrokeVisible,
             onSearch = openGlobalSearch,
             onSettings = openSettings,
+            onDownloads = onDownloads,
             onAddCarousel = openCreateCarouselPage,
             onEdit = openEditPage,
             onSavedPage = openSavedPage

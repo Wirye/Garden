@@ -153,6 +153,17 @@ class ObjectRepositoryImpl(
     /** Подходит только для изменения параметров у УЖЕ СУЩЕСТВУЮЩЕГО объекта **/
     override suspend fun justUpsertObject(entity: ObjectEntity): Long = dao.justUpsertObject(entity)
 
+    override suspend fun updateInfo(id: Long, update: (ObjectData) -> ObjectData?): Unit = db.withTransaction {
+        val entity = dao.getRawObjectById(id) ?: return@withTransaction
+        val info = update(entity.info) ?: return@withTransaction
+        dao.justUpsertObject(entity.copy(info = info))
+    }
+
+    override fun observeByExternalId(externalId: String, elementType: ElementType): Flow<ObjectEntity?> =
+        dao.observeByExternalId(externalId, elementType)
+
+    override fun observeElementType(id: Long): Flow<String?> = dao.observeElementType(id)
+
     override suspend fun saveObject(
         data: ObjectData,
         page: PageType,
@@ -255,7 +266,10 @@ class ObjectRepositoryImpl(
     private fun ObjectData.withFieldsOf(old: ObjectData?, isLinkChanged: Boolean): ObjectData = when {
         this is ObjectData.Card.Music && old is ObjectData.Card.Music -> {
             val isSameSource = song == old.song || (old.song !is LinkData.Device && !isLinkChanged)
-            if (isSameSource) copy(durationMs = durationMs ?: old.durationMs) else this
+            if (isSameSource) copy(
+                durationMs = durationMs ?: old.durationMs,
+                sourceLink = sourceLink ?: old.sourceLink
+            ) else this
         }
 
         this is ObjectData.Card.Album && old is ObjectData.Card.Album && !isLinkChanged -> copy(

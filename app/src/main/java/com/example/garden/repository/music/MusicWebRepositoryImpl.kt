@@ -37,6 +37,10 @@ import com.github.wirye.musicBrainzkt.model.ReleaseGroup
 import com.github.wirye.musicBrainzkt.model.ReleaseGroupInclude
 import com.github.wirye.musicBrainzkt.model.ReleaseInclude
 import com.github.wirye.musicBrainzkt.model.SearchResult
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -44,7 +48,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 private const val CACHE_SIZE = 300
 private const val PAGE_SIZE = 100
@@ -54,6 +60,41 @@ private const val ARTISTS_LIMIT = 50
 private const val MAX_NAMESAKES = 8
 private const val MAX_OWN_RECORDINGS = 1000
 private const val MAX_TOP_RECORDINGS = 100
+private const val POPULAR_RECORDINGS_URL = "https://api.listenbrainz.org/1/stats/sitewide/recordings?range=month&count=100"
+
+@Serializable
+private data class SitewideRecordings(val payload: Payload) {
+    @Serializable
+    data class Payload(val recordings: List<Entry> = emptyList())
+
+    @Serializable
+    data class Entry(
+        @SerialName("recording_mbid") val recordingMbid: String? = null,
+        @SerialName("track_name") val trackName: String? = null,
+        @SerialName("artist_name") val artistName: String? = null,
+        @SerialName("artist_mbids") val artistMbids: List<String>? = null,
+        @SerialName("release_name") val releaseName: String? = null,
+        @SerialName("release_mbid") val releaseMbid: String? = null,
+        @SerialName("caa_id") val caaId: Long? = null,
+        @SerialName("caa_release_mbid") val caaReleaseMbid: String? = null,
+        @SerialName("listen_count") val listenCount: Long? = null
+    )
+
+    fun toTopRecordings(): List<TopRecording> = payload.recordings.mapNotNull { entry ->
+        TopRecording(
+            // без id не найти ссылку на YouTube
+            recordingMbid = entry.recordingMbid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+            recordingName = entry.trackName ?: return@mapNotNull null,
+            artistMbids = entry.artistMbids.orEmpty(),
+            artistName = entry.artistName,
+            releaseMbid = entry.releaseMbid?.takeIf { it.isNotBlank() },
+            releaseName = entry.releaseName,
+            caaId = entry.caaId,
+            caaReleaseMbid = entry.caaReleaseMbid,
+            totalListenCount = entry.listenCount
+        )
+    }
+}
 
 /** Этапы загрузки, а сами запросы и ответы пишутся с тегами MusicBrainz и ListenBrainz */
 const val MUSIC_LOG_TAG = "GardenMusic"
@@ -63,6 +104,10 @@ class MusicWebRepositoryImpl(
     private val listenBrainz: () -> ListenBrainzClient,
     private val messages: UserMessages
 ) : MusicWebRepository {
+
+    /** Для запросов, которых нет в listenBrainz-kt */
+    private val httpClient by lazy { createLoggingHttpClient("ListenBrainz") ?: HttpClient() }
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val cache = LruCache<String, Any>(CACHE_SIZE)
     private val locks = ConcurrentHashMap<String, Mutex>()
@@ -322,13 +367,24 @@ class MusicWebRepositoryImpl(
             listenBrainz("metadata ${chunk.size}") { metadata.getRecordings(chunk) }.getOrNull().orEmpty().toList()
         }.toMap()
 
+    override suspend fun getPopularRecordings(): Result<List<TopRecording>> = cached("popularRecordings") {
+        listenBrainzRetry.run("popularRecordings") {
+            runCatching {
+                val response = httpClient.get(POPULAR_RECORDINGS_URL)
+                // 204: статистику ещё не посчитали
+                if (response.status.value != 200) emptyList()
+                else json.decodeFromString(SitewideRecordings.serializer(), response.bodyAsText()).toTopRecordings()
+            }
+        }
+    }
+
     override suspend fun getTopReleaseGroups(artistMbid: String): Result<List<TopReleaseGroup>> =
         cachedListenBrainz("topReleaseGroups:$artistMbid") {
             listenBrainz("topReleaseGroups $artistMbid") { popularity.getTopReleaseGroupsForArtist(artistMbid) }
         }
 
     override suspend fun getArtistRadio(artistMbid: String): Result<List<RadioArtist>> =
-        cachedListenBrainz("artistRadio:$artistMbid") {
+        cachedListenBrainz("$ARTIST_RADIO_CACHE$artistMbid") {
             listenBrainz("similarArtists $artistMbid") {
                 radio.getArtistRadio(artistMbid, maxSimilarArtists = 15, maxRecordingsPerArtist = 20)
             }

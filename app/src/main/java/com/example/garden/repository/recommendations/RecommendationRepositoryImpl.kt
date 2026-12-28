@@ -1,8 +1,10 @@
 package com.example.garden.repository.recommendations
 
 import com.example.garden.database.entities.ElementType
+import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.musicplayer.ArtistRef
+import com.example.garden.repository.history.HistoryRepository
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.ui.utils.isNull
@@ -20,16 +22,21 @@ private const val LOCAL_PER_KIND = 5
 private const val TRACKS_PER_ARTIST = 3
 private const val LOCAL_TRACKS_PER_ARTIST = 2
 private const val MAX_TAG_CHECKS = 25
+private const val LOCAL_POPULAR = 10
+private const val TOP_ARTISTS = 5
+private const val MAX_POPULAR_CHECKS = 60
 
 /** LB Radio по артисту и жанрам; ссылки на YouTube берутся из MusicBrainz. Без сети и без MBID остаются локальные. */
 class RecommendationRepositoryImpl(
     private val objectRepository: ObjectRepository,
-    private val musicWebRepository: MusicWebRepository
+    private val musicWebRepository: MusicWebRepository,
+    private val historyRepository: HistoryRepository
 ) : RecommendationRepository {
 
     override fun recommend(
         seed: RecommendationSeed,
-        exclude: List<ObjectData.Card.Music>
+        exclude: List<ObjectData.Card.Music>,
+        withPopular: Boolean
     ): Flow<ObjectData.Card.Music> = flow {
         val used = exclude.toMutableList()
 
@@ -58,6 +65,30 @@ class RecommendationRepositoryImpl(
 
         offerAll(byArtist.drop(LOCAL_PER_KIND), used)
         offerAll(byGenre.drop(LOCAL_PER_KIND), used)
+
+        if (withPopular) offerPopular(used)
+    }
+
+    /** Ничего похожего больше нет: сначала любимое пользователя, потом артисты из истории, потом популярное у всех. */
+    private suspend fun FlowCollector<ObjectData.Card.Music>.offerPopular(used: MutableList<ObjectData.Card.Music>) {
+        val local = objectRepository.getCardsByElementType(ElementType.MusicCard).playableMusic()
+        offerAll(local.shuffled().sortedByDescending { it.favourite }.take(LOCAL_POPULAR), used)
+
+        historyRepository.getTopArtists(TOP_ARTISTS).mapNotNull { it.musicBrainzId }.shuffled().forEach { mbid ->
+            musicWebRepository.getArtistRadio(mbid).getOrNull().orEmpty().shuffled().forEach { offerArtist(it, used) }
+        }
+
+        // ссылка есть не у всех записей, поэтому проверяются по одной, пока не наберётся достаточно
+        musicWebRepository.getPopularRecordings().getOrNull().orEmpty().shuffled()
+            .map { it.toMusicCard() }
+            .filter { card -> used.none { it.isSameAs(card) } }
+            .take(MAX_POPULAR_CHECKS)
+            .forEach { card ->
+                val url = musicWebRepository.findYouTubeUrl(card.externalId.orEmpty()).getOrNull() ?: return@forEach
+                offerAll(listOf(card.copy(song = LinkData.Url(url), isLinkChecked = true)), used)
+            }
+
+        offerAll(local.shuffled(), used)
     }
 
     /** Один запрос на артиста: MusicBrainz отдаёт сразу 100 записей вместе со ссылками */

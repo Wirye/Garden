@@ -16,10 +16,13 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
 import com.example.garden.musicplayer.ArtistRef
+import com.example.garden.repository.downloads.DownloadRepository
 import com.example.garden.repository.history.HistoryRepository
 import com.example.garden.repository.matching.MatchingRepository
 import com.example.garden.repository.objectLinks.ObjectLinksRepository
 import com.example.garden.repository.objects.ObjectRepository
+import com.example.garden.repository.skipMarks.SkipMarks
+import com.example.garden.repository.skipMarks.SkipMarksRepository
 import com.example.garden.repository.uiRepository.UiRepository
 import com.example.garden.repository.webObjects.WebObjectsUpdater
 import com.example.garden.utils.isAutoLinked
@@ -27,6 +30,9 @@ import com.example.garden.utils.isLocalId
 import com.example.garden.utils.manualExternalId
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.webArtistCard
+import com.example.garden.utils.withChaptersProgress
+import com.example.garden.utils.withEpisodesProgress
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -34,7 +40,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 
 sealed interface CarouselState {
     data object Success : CarouselState
@@ -49,6 +54,8 @@ class MainViewModel(
     private val matchingRepository: MatchingRepository,
     private val historyRepository: HistoryRepository,
     private val webObjectsUpdater: WebObjectsUpdater,
+    private val downloadRepository: DownloadRepository,
+    private val skipMarksRepository: SkipMarksRepository,
     /** Работа, которая не должна прерваться вместе с экраном: сопоставление, история, обновление списков */
     private val applicationScope: CoroutineScope
 ) : ViewModel() {
@@ -103,30 +110,18 @@ class MainViewModel(
     }
 
     suspend fun updateAnimeCardLastVoiceName(id: Long, lastVoiceName: String) {
-        val obj = repository.getById(id) ?: return
-        if (obj.info !is ObjectData.Card.Anime) return
-        repository.justUpsertObject(
-            obj.copy(
-                info = obj.info.copy(
-                    lastVoiceName = lastVoiceName
-                )
-            )
-        )
+        repository.updateInfo(id) { (it as? ObjectData.Card.Anime)?.copy(lastVoiceName = lastVoiceName) }
     }
 
     fun updateMangaCardChaptersProgress(id: Long, chapters: List<ChapterInfo>) {
         viewModelScope.launch(Dispatchers.IO) {
-            val entity = repository.getById(id) ?: return@launch
-            val card = entity.info as? ObjectData.Card.Manga ?: return@launch
-            repository.justUpsertObject(entity.copy(info = card.copy(chaptersList = chapters)))
+            repository.updateInfo(id) { (it as? ObjectData.Card.Manga)?.withChaptersProgress(chapters) }
         }
     }
 
     fun updateMangaCardLastTranslation(id: Long, translation: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val entity = repository.getById(id) ?: return@launch
-            val card = entity.info as? ObjectData.Card.Manga ?: return@launch
-            repository.justUpsertObject(entity.copy(info = card.copy(lastTranslation = translation)))
+            repository.updateInfo(id) { (it as? ObjectData.Card.Manga)?.copy(lastTranslation = translation) }
         }
     }
 
@@ -141,15 +136,7 @@ class MainViewModel(
     }
 
     suspend fun updateAnimeCardEpisodesProgress(id: Long, newEpList: List<EpisodeInfo>) {
-        val obj = repository.getById(id) ?: return
-        if (obj.info !is ObjectData.Card.Anime) return
-        repository.justUpsertObject(
-            obj.copy(
-                info = obj.info.copy(
-                    episodesList = newEpList
-                )
-            )
-        )
+        repository.updateInfo(id) { (it as? ObjectData.Card.Anime)?.withEpisodesProgress(newEpList) }
     }
 
     /** Страницу карточки открыли */
@@ -194,6 +181,15 @@ class MainViewModel(
     fun updateCollection(collectionType: CollectionType) {
         applicationScope.launch { webObjectsUpdater.update(collectionType) }
     }
+
+    /** Потянули главную страницу вниз: собрать системные списки заново и дождаться их */
+    suspend fun refreshCollections() = webObjectsUpdater.refreshAll()
+
+    /** Что пропускать в серии: таймкоды AniLibria или найденные в файле */
+    fun getSkipMarks(link: LinkData): Flow<SkipMarks?> = skipMarksRepository.getMarks(link)
+
+    fun observeByExternalId(externalId: String, elementType: ElementType): Flow<ObjectEntity?> =
+        repository.observeByExternalId(externalId, elementType)
 
     /** Избранное изменилось: здесь или в аккаунте AniLibria */
     fun onFavouritesChanged() {
@@ -366,6 +362,7 @@ class MainViewModel(
         applicationScope.launch {
             historyRepository.onLocalDeleted(id)
             webObjectsUpdater.onLocalDeleted(id)
+            downloadRepository.cleanUp()
         }
     }
 }

@@ -60,6 +60,7 @@ import com.example.garden.ui.components.DialogWithChoice
 import com.example.garden.ui.components.ListenBrainzTokenSettings
 import com.example.garden.ui.components.LyricsPrioritySettings
 import com.example.garden.ui.components.SettingsBlock
+import com.example.garden.ui.components.YouTubeLoginSettings
 import com.example.garden.ui.components.YtDlpSettings
 import com.example.garden.ui.components.icons.LoginIco
 import com.example.garden.ui.components.icons.LogoutIco
@@ -72,11 +73,11 @@ import com.example.garden.utils.search.searchInList
 import com.example.garden.viewmodel.AuthViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MusicSettingsViewModel
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlin.time.Duration.Companion.milliseconds
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -118,6 +119,7 @@ fun AppSettings(
         stringResource(R.string.settingsLyricsPriority),
         stringResource(R.string.settingsListenBrainzToken),
         stringResource(R.string.settingsYtDlp),
+        stringResource(R.string.settingsYouTubeLogin),
         stringResource(R.string.AboutApp)
     )
 
@@ -351,6 +353,11 @@ fun AppSettings(
                             ListenBrainzTokenSettings(musicSettingsViewModel)
 
                         stringResource(R.string.settingsYtDlp) -> YtDlpSettings(musicSettingsViewModel)
+
+                        stringResource(R.string.settingsYouTubeLogin) -> YouTubeLoginSettings(
+                            viewModel = musicSettingsViewModel,
+                            onLogin = { layersViewModel.openLayer(Layer.YouTubeLoginPage()) }
+                        )
 
                         stringResource(R.string.AboutApp) -> {
                             SettingsBlock {

@@ -24,8 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,16 +52,18 @@ import com.example.garden.musicplayer.MusicPlayerState
 import com.example.garden.musicplayer.parseArtistRef
 import com.example.garden.ui.components.icons.ChevronForward
 import com.example.garden.ui.components.icons.ChevronForwardText
+import com.example.garden.ui.components.icons.DownloadIco2
 import com.example.garden.ui.components.icons.LyricsIco
 import com.example.garden.ui.components.icons.RepeatIco
 import com.example.garden.ui.components.icons.RepeatOneIco
 import com.example.garden.ui.components.icons.SkipNextFilledIco
 import com.example.garden.ui.components.icons.SkipPreviousFilledIco
 import com.example.garden.ui.theme.dimens
-import com.example.garden.utils.isLocalId
 import com.example.garden.ui.theme.spacing
-import kotlinx.coroutines.flow.Flow
+import com.example.garden.utils.canBeDownloaded
+import com.example.garden.utils.isLocalId
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
 
 @Immutable
 class PlayerActions(
@@ -73,6 +75,7 @@ class PlayerActions(
     val onToggleRepeat: () -> Unit,
     val onSeek: (Long) -> Unit,
     val onToggleFavourite: () -> Unit,
+    val onDownload: () -> Unit,
     val onOpenLyrics: () -> Unit,
     val onOpenQueue: () -> Unit,
     val onOpenArtist: (String) -> Unit,
@@ -88,6 +91,7 @@ class PlayerActions(
         onToggleRepeat = { block(); onToggleRepeat() },
         onSeek = { block(); onSeek(it) },
         onToggleFavourite = { block(); onToggleFavourite() },
+        onDownload = { block(); onDownload() },
         onOpenLyrics = { block(); onOpenLyrics() },
         onOpenQueue = { block(); onOpenQueue() },
         onOpenArtist = { block(); onOpenArtist(it) },
@@ -298,6 +302,7 @@ fun ExpandedFullscreenContent(
                         modifier = Modifier.padding(horizontal = 8.dp)
                     )
                 }
+                DownloadTrackButton(track, onVideo, actions)
                 if (track.id.isLocalId()) {
                     FavouriteButton(favourite = favourite, onClick = actions.onToggleFavourite, colors = onVideo)
                 }
@@ -469,11 +474,26 @@ private fun TrackHeader(
                 AuthorsLine(t, colors.contentVariant, actions.onOpenArtist)
             }
         }
+        DownloadTrackButton(track, colors, actions)
         // в избранное, как и везде, добавляются только сохранённые карточки
         if (track.id.isLocalId()) {
             FavouriteButton(favourite = favourite, onClick = actions.onToggleFavourite, colors = colors)
         }
     }
+}
+
+/** У трека, который уже на устройстве, кнопки нет. */
+@Composable
+private fun DownloadTrackButton(track: ObjectData.Card.Music, colors: PlayerColors, actions: PlayerActions) {
+    val canBeDownloaded = remember(track.song, track.sourceLink) { track.canBeDownloaded }
+    if (!canBeDownloaded) return
+    PlayerToggleButton(
+        icon = DownloadIco2,
+        contentDescription = stringResource(R.string.download),
+        checked = false,
+        onClick = actions.onDownload,
+        colors = colors
+    )
 }
 
 /** Авторы одной строкой через запятую; каждый кликабелен и отдаёт СЫРУЮ строку (с %MB$..%MB$). */

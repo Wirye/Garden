@@ -37,6 +37,57 @@ data class YtDlpFormat(
     fun toStreamSource() = StreamSource(url = url.orEmpty(), headers = httpHeaders)
 }
 
+/** Нужная часть ответа yt-dlp --flat-playlist --dump-single-json. */
+@Serializable
+data class YtDlpPlaylist(
+    val title: String? = null,
+    val uploader: String? = null,
+    val channel: String? = null,
+    val thumbnails: List<YtDlpThumbnail>? = null,
+    val entries: List<YtDlpEntry?> = emptyList()
+)
+
+@Serializable
+data class YtDlpEntry(
+    val id: String? = null,
+    val title: String? = null,
+    val uploader: String? = null,
+    val channel: String? = null,
+    /** Секунды */
+    val duration: Double? = null
+)
+
+@Serializable
+data class YtDlpThumbnail(val url: String? = null, val width: Int? = null)
+
+private const val ALBUM_PREFIX = "Album - "
+private const val TOPIC_SUFFIX = " - Topic"
+
+/** Автоматические каналы исполнителей называются «Ado - Topic». */
+fun String.withoutTopic(): String = removeSuffix(TOPIC_SUFFIX).trim()
+
+fun YtDlpPlaylist.toAlbum(): YouTubeAlbum? {
+    val tracks = entries.filterNotNull().mapNotNull { entry ->
+        val videoId = entry.id?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        // удалённые видео остаются в списке без названия
+        val name = entry.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        YouTubeTrack(
+            videoId = videoId,
+            title = name,
+            author = (entry.uploader ?: entry.channel).orEmpty().withoutTopic(),
+            durationMs = entry.duration?.let { (it * 1000).toLong() }
+        )
+    }
+    if (tracks.isEmpty()) return null
+    return YouTubeAlbum(
+        title = title.orEmpty().removePrefix(ALBUM_PREFIX),
+        author = (uploader ?: channel)?.withoutTopic()?.ifEmpty { null }
+            ?: tracks.map { it.author }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key.orEmpty(),
+        imageUrl = thumbnails.orEmpty().filter { !it.url.isNullOrBlank() }.maxByOrNull { it.width ?: 0 }?.url,
+        tracks = tracks
+    )
+}
+
 /** Лучшая дорожка без видео, а если таких нет, самое лёгкое видео со звуком. */
 fun List<YtDlpFormat>.bestAudio(): YtDlpFormat? {
     val playable = filter { it.isPlainHttp && it.hasAudio }

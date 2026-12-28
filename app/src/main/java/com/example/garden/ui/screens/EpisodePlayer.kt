@@ -110,6 +110,7 @@ import com.example.garden.AniLibriaClient
 import com.example.garden.R
 import com.example.garden.database.entities.EpisodeInfo
 import com.example.garden.database.entities.LinkData
+import com.example.garden.repository.skipMarks.SkipMarks
 import com.example.garden.ui.components.CloseButton
 import com.example.garden.ui.components.StrokeText
 import com.example.garden.ui.components.icons.CheckIco
@@ -129,22 +130,21 @@ import com.example.garden.ui.utils.clearFocus
 import com.example.garden.viewmodel.MainViewModel
 import com.github.wirye.anilibriakt.model.Episode
 import com.github.wirye.anilibriakt.model.EpisodeTimecode
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.floor
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val UI_HIDE_DELAY_MS = 5_000L
 private const val SEEK_STEP_MS = 10_000L
 private const val SAVE_INTERVAL_MS = 5_000L
 private const val WATCHED_THRESHOLD = 0.95f
-private const val OP_ED_UNIT_MS = 1_000L
 
 // ── кэш воспроизведения / буфер ──
 private const val CACHE_MAX_BYTES = 1024L * 1024L * 1024L // 1 ГБ, дальше вытесняются самые старые куски
@@ -250,6 +250,7 @@ fun EpisodePlayerScreen(
 
     var phase by remember { mutableStateOf<PlayerPhase>(PlayerPhase.Loading) }
     var webEpisode by remember { mutableStateOf<Episode?>(null) }
+    var skipMarks by remember { mutableStateOf<SkipMarks?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -568,6 +569,15 @@ fun EpisodePlayerScreen(
         }
     }
 
+    // ── таймкоды опенинга и эндинга: у локального файла они могут найтись уже во время просмотра ──
+    LaunchedEffect(currentPosition, voiceName) {
+        skipMarks = null
+        val variants = episodesList.firstOrNull { it.position == currentPosition }?.variants.orEmpty()
+        val link = (variants.firstOrNull { it.voice.name == voiceName } ?: variants.firstOrNull())?.link
+            ?: return@LaunchedEffect
+        mainViewModel.getSkipMarks(link).collect { skipMarks = it }
+    }
+
     // ── опрос позиции, пропуск опенинга/эндинга, лимит рекламы ──
     LaunchedEffect(player) {
         while (true) {
@@ -578,27 +588,22 @@ fun EpisodePlayerScreen(
             when (phase) {
 
                 is PlayerPhase.Main -> {
-                    val web = webEpisode
-                    if (autoSkip && web != null && pendingSeek == null && player.playbackState == Player.STATE_READY) {
-                        web.opening?.let { o ->
-                            val s = o.start
-                            val e = o.end
-                            if (s != null && e != null && p >= s * OP_ED_UNIT_MS && p < e * OP_ED_UNIT_MS &&
-                                skippedMarks.add("o$currentPosition")
-                            ) player.seekTo(e * OP_ED_UNIT_MS)
-                        }
-                        web.ending?.let { en ->
-                            val s = en.start
-                            val e = en.end
-                            if (s != null && e != null && p >= s * OP_ED_UNIT_MS && p < e * OP_ED_UNIT_MS &&
-                                skippedMarks.add("e$currentPosition")
-                            ) {
-                                val next = neighbor(-1)
-                                if (next != null && e * OP_ED_UNIT_MS >= d - 1_500L) {
-                                    persistProgress()
-                                    switchEpisode(next.position)
-                                } else player.seekTo(e * OP_ED_UNIT_MS)
-                            }
+                    val marks = skipMarks
+                    if (autoSkip && marks != null && pendingSeek == null && player.playbackState == Player.STATE_READY) {
+                        val opening = marks.opening
+                        val ending = marks.ending
+                        if (opening != null && p >= opening.startMs && p < opening.endMs &&
+                            skippedMarks.add("o$currentPosition")
+                        ) player.seekTo(opening.endMs)
+
+                        if (ending != null && p >= ending.startMs && p < ending.endMs &&
+                            skippedMarks.add("e$currentPosition")
+                        ) {
+                            val next = neighbor(-1)
+                            if (next != null && ending.endMs >= d - 1_500L) {
+                                persistProgress()
+                                switchEpisode(next.position)
+                            } else player.seekTo(ending.endMs)
                         }
                     }
                 }

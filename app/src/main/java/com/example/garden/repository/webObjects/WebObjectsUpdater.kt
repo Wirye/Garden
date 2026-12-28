@@ -18,6 +18,7 @@ import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.WebObjectEntity
 import com.example.garden.musicplayer.artistRefs
 import com.example.garden.repository.history.HistoryRepository
+import com.example.garden.repository.music.ARTIST_RADIO_CACHE
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.ui.utils.isNull
 import com.example.garden.utils.getElementType
@@ -27,10 +28,10 @@ import com.example.garden.utils.matching.normalizeForMatch
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.toObjectEntity
 import com.example.garden.utils.webArtistCard
+import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.time.Duration.Companion.days
 
 private const val MAX_COLLECTION_SIZE = 200
 private const val MAX_ARTISTS_FOR_YOU = 30
@@ -59,6 +60,12 @@ class WebObjectsUpdater(
     // ───────────────────────────── системные списки ─────────────────────────────
 
     suspend fun updateAll() = CollectionType.system.forEach { update(it) }
+
+    /** Обновление по просьбе пользователя: похожие артисты запрашиваются заново, а не берутся из памяти */
+    suspend fun refreshAll() {
+        musicWebRepository.forget(ARTIST_RADIO_CACHE)
+        updateAll()
+    }
 
     /** Списки, которые зависят от истории */
     suspend fun onHistoryChanged() {

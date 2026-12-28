@@ -1,10 +1,9 @@
 package com.example.garden.repository.stream
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
+import com.example.garden.utils.isOnline
 import com.example.garden.utils.youTubeUrl
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -23,6 +22,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 
 /** Каждый запуск yt-dlp это отдельный процесс Python: больше двух сразу телефону тяжело. */
@@ -30,6 +30,14 @@ private const val MAX_PROCESSES = 2
 
 /** Запас, чтобы ссылка не протухла посреди трека */
 private const val EXPIRY_MARGIN_MS = 10 * 60_000L
+
+/** Начало ошибок «Sign in to confirm you’re not a bot» и «Sign in to confirm your age» */
+private const val SIGN_IN_ERROR = "Sign in to confirm"
+
+/** Сколько не готовить следующий трек заранее после такой ошибки */
+private val SIGN_IN_PAUSE = 10.minutes
+
+private const val AUDIO_FILE_NAME = "audio"
 
 /** По нему в Logcat видны запуск и обновление yt-dlp */
 const val YT_DLP_LOG_TAG = "YtDlp"
@@ -46,7 +54,8 @@ private const val PYTHON_LIBRARY = "libpython.zip.so"
  */
 class StreamRepositoryImpl(
     private val context: Context,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val cookies: YouTubeCookies
 ) : StreamRepository {
 
     private val json = Json {
@@ -64,6 +73,9 @@ class StreamRepositoryImpl(
 
     @Volatile
     private var version: String? = null
+
+    @Volatile
+    private var signInRequiredAt: TimeSource.Monotonic.ValueTimeMark? = null
 
     /** Отсюда yt-dlp запускает youtubedl-android */
     private val ytDlpBinary =
@@ -112,41 +124,60 @@ class StreamRepositoryImpl(
     override suspend fun getStreams(videoId: String): Result<VideoStreams> =
         locks.getOrPut(videoId) { Mutex() }.withLock {
             cached(videoId)?.let { return@withLock Result.success(it) }
-            try {
-                val streams = processes.withPermit { extract(videoId) }
-                cache[videoId] = streams
-                Result.success(streams)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("StreamRepository", "yt-dlp: ${e.message}")
-                Result.failure(
-                    when {
-                        e is StreamException -> e
-                        !isOnline() -> StreamException.NoNetwork()
-                        else -> StreamException.Unavailable(e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }, e)
-                    }
-                )
+            catching("getStreams $videoId") { extract(videoId).also { cache[videoId] = it } }
+        }
+
+    private suspend fun <T> catching(name: String, block: suspend () -> T): Result<T> = try {
+        if (!context.isOnline()) throw StreamException.NoNetwork()
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(YT_DLP_LOG_TAG, "$name: ${e.message}")
+        val details = e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }
+        val error = when {
+            e is StreamException -> e
+            SIGN_IN_ERROR in e.message.orEmpty() -> StreamException.SignInRequired(e)
+            !context.isOnline() -> StreamException.NoNetwork()
+            else -> StreamException.Unavailable(details, e)
+        }
+        if (error is StreamException.SignInRequired) signInRequiredAt = TimeSource.Monotonic.markNow()
+        Result.failure(error)
+    }
+
+    /** Общее для всех запусков: настройки сети, кеш и вход в аккаунт. Отмена корутины завершает процесс. */
+    private suspend fun execute(
+        url: String,
+        onProgress: ((Float, Long, String) -> Unit)? = null,
+        options: YoutubeDLRequest.() -> Unit
+    ): String {
+        ensureInitialized()
+        return processes.withPermit {
+            cookies.withCopy { cookieFile ->
+                val request = YoutubeDLRequest(url).apply {
+                    addOption("--no-warnings")
+                    addOption("--socket-timeout", 15)
+                    addOption("--retries", 2)
+                    addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
+                    if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
+                    options()
+                }
+                val start = TimeSource.Monotonic.markNow()
+                val output = runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, onProgress).out }
+                Log.d(YT_DLP_LOG_TAG, "$url: готово за ${start.elapsedNow()}, вход выполнен: ${cookieFile != null}")
+                output
             }
         }
+    }
 
     private fun cached(videoId: String): VideoStreams? =
         cache[videoId]?.takeIf { it.expiresAtMs - EXPIRY_MARGIN_MS > System.currentTimeMillis() }
 
     private suspend fun extract(videoId: String): VideoStreams {
-        if (!isOnline()) throw StreamException.NoNetwork()
-        ensureInitialized()
-
-        val request = YoutubeDLRequest(youTubeUrl(videoId)).apply {
+        val output = execute(youTubeUrl(videoId)) {
             addOption("--dump-json")
             addOption("--no-playlist")
-            addOption("--no-warnings")
-            addOption("--socket-timeout", 15)
-            addOption("--retries", 2)
-            addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
         }
-        // отмена корутины прерывает поток, а библиотека в ответ завершает процесс
-        val output = runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, null).out }
 
         val info = json.decodeFromString(YtDlpInfo.serializer(), output)
         val audio = info.formats.bestAudio() ?: throw StreamException.Unavailable("нет подходящей аудиодорожки")
@@ -158,8 +189,36 @@ class StreamRepositoryImpl(
         )
     }
 
+    override suspend fun downloadAudio(
+        videoId: String,
+        directory: File,
+        onProgress: (Float) -> Unit
+    ): Result<File> = catching("downloadAudio $videoId") {
+        execute(youTubeUrl(videoId), onProgress = { percent, _, _ -> onProgress((percent / 100f).coerceIn(0f, 1f)) }) {
+            addOption("--no-playlist")
+            addOption("--no-mtime")
+            // без ffmpeg дорожку не склеить и не перепаковать, поэтому берём готовую
+            addOption("--fixup", "never")
+            addOption("-f", "bestaudio[ext=m4a]/bestaudio/best")
+            addOption("-o", File(directory, "$AUDIO_FILE_NAME.%(ext)s").absolutePath)
+        }
+        directory.listFiles()?.firstOrNull { it.nameWithoutExtension == AUDIO_FILE_NAME && it.extension != "ytdl" }
+            ?: throw StreamException.Unavailable("yt-dlp не создал файл")
+    }
+
+    override suspend fun getAlbum(url: String): Result<YouTubeAlbum> = catching("getAlbum $url") {
+        val output = execute(url) {
+            addOption("--flat-playlist")
+            addOption("--dump-single-json")
+        }
+        json.decodeFromString(YtDlpPlaylist.serializer(), output).toAlbum()
+            ?: throw StreamException.Unavailable("в альбоме нет треков")
+    }
+
     override fun prefetch(videoId: String) {
-        if (cached(videoId) == null) scope.launch { getStreams(videoId) }
+        // YouTube просит войти: каждая попытка занимала бы полминуты и закончилась бы тем же
+        val isBlocked = !cookies.isSignedIn.value && signInRequiredAt?.let { it.elapsedNow() < SIGN_IN_PAUSE } == true
+        if (cached(videoId) == null && !isBlocked) scope.launch { getStreams(videoId) }
     }
 
     override fun invalidate(videoId: String) {
@@ -208,11 +267,5 @@ class StreamRepositoryImpl(
             YoutubeDL.init_ytdlp(context, requireNotNull(ytDlpBinary.parentFile))
         }
         throw e
-    }
-
-    private fun isOnline(): Boolean {
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
-        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }

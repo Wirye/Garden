@@ -2,6 +2,7 @@ package com.example.garden.utils
 
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
+import java.io.File
 import java.net.URI
 
 private val VIDEO_ID = Regex("""[A-Za-z0-9_-]{11}""")
@@ -31,8 +32,33 @@ fun youTubeUrl(videoId: String): String = "https://www.youtube.com/watch?v=$vide
 
 fun LinkData?.youTubeVideoId(): String? = (this as? LinkData.Url)?.url?.youTubeVideoId()
 
+private val PLAYLIST_HOSTS = YOUTUBE_HOSTS - "youtube-nocookie.com"
+
+/** Ссылка на альбом YouTube Music или null. Обычные плейлисты не подходят: у альбомов id начинается с OLAK5uy_. */
+fun String.youTubeAlbumUrl(): String? {
+    val text = trim()
+    val uri = runCatching { URI(if ("://" in text) text else "https://$text") }.getOrNull() ?: return null
+    if (uri.host?.lowercase()?.removePrefix("www.") !in PLAYLIST_HOSTS) return null
+    val segments = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
+    val list = uri.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("list=") }?.removePrefix("list=")
+    return when {
+        segments.firstOrNull() == "playlist" && list != null && list.startsWith("OLAK5uy_") ->
+            "https://music.youtube.com/playlist?list=$list"
+
+        segments.firstOrNull() == "browse" && segments.getOrNull(1)?.startsWith("MPRE") == true ->
+            "https://music.youtube.com/browse/${segments[1]}"
+
+        else -> null
+    }
+}
+
+/** Скачанный файл могли удалить вместе с данными приложения. Для своих файлов это не проверяется: они не наши. */
+private fun ObjectData.Card.Music.isDownloadLost(): Boolean =
+    sourceLink != null && song is LinkData.Device && song.path.startsWith("/") && !File(song.path).exists()
+
 /** Откуда брать звук: файл, ссылка на трек, а если их нет, ссылка на клип. */
 fun ObjectData.Card.Music.audioLink(): LinkData? = when {
+    isDownloadLost() -> sourceLink
     song is LinkData.Device && song.path.isNotBlank() -> song
     song.youTubeVideoId() != null -> song
     horizontalVideo.youTubeVideoId() != null -> horizontalVideo
@@ -44,6 +70,7 @@ fun ObjectData.Card.Music.videoLink(): LinkData? = when {
     horizontalVideo is LinkData.Device && horizontalVideo.path.isNotBlank() -> horizontalVideo
     horizontalVideo.youTubeVideoId() != null -> horizontalVideo
     song.youTubeVideoId() != null -> song
+    sourceLink.youTubeVideoId() != null -> sourceLink
     else -> null
 }
 

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -30,11 +31,13 @@ import com.example.garden.repository.queue.PlayableResult
 import com.example.garden.repository.queue.QueueEntry
 import com.example.garden.repository.queue.QueueSource
 import com.example.garden.ui.screens.musicplayer.MusicVideoSync
+import com.example.garden.ui.screens.musicplayer.PlayerQueueState
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.matching.isSameAs
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.videoLink
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,9 +49,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.content.edit
-import com.example.garden.ui.screens.musicplayer.PlayerQueueState
 
 private const val POSITION_POLL_MS = 250L
 
@@ -212,6 +212,31 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
             play(card, QueueSource.ArtistRadio(artist))
             onStarted(card)
+        }
+    }
+
+    /** Запустить трек, а если для него нет ссылки, то похожий на него: очередь соберётся в любом случае. */
+    fun playOrSimilar(card: ObjectData.Card.Music, onStarted: (ObjectData.Card.Music) -> Unit) {
+        startJob?.cancel()
+        startJob = viewModelScope.launch {
+            val playable = when (val result = queueRepository.resolvePlayable(card)) {
+                is PlayableResult.Success -> result.card
+                PlayableResult.NetworkError -> {
+                    app.messages.show(R.string.musicErrorNoNetwork)
+                    return@launch
+                }
+
+                PlayableResult.NoLink -> {
+                    app.messages.show(R.string.musicSearchingSimilar)
+                    queueRepository.findSimilarTrack(card)
+                }
+            }
+            if (playable == null) {
+                app.messages.show(R.string.musicErrorNoLink)
+                return@launch
+            }
+            play(playable, QueueSource.Single)
+            onStarted(playable)
         }
     }
 

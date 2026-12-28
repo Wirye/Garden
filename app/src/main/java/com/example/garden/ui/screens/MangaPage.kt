@@ -94,11 +94,13 @@ import com.example.garden.database.entities.GenreYear
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.YearSezon
+import com.example.garden.repository.downloads.downloadableVariants
 import com.example.garden.ui.components.AppAsyncImage
 import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CardPreview
 import com.example.garden.ui.components.CardWatchedProgressLine
 import com.example.garden.ui.components.CloseButton
+import com.example.garden.ui.components.DownloadMenu
 import com.example.garden.ui.components.DropDownMenuWithBlur
 import com.example.garden.ui.components.HelpDialog
 import com.example.garden.ui.components.PopupMenuItem
@@ -120,6 +122,7 @@ import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.getCardWidth
 import com.example.garden.ui.utils.getLargeCardWidth
 import com.example.garden.ui.utils.isNull
+import com.example.garden.ui.utils.rememberSavedCard
 import com.example.garden.ui.utils.toDp
 import com.example.garden.utils.getAllChapters
 import com.example.garden.utils.isLocalId
@@ -132,6 +135,7 @@ import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.github.wirye.mangaDexKt.model.Chapter
 import com.github.wirye.mangaDexKt.model.Manga
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -140,7 +144,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.parcelize.Parcelize
-import kotlin.time.Duration.Companion.seconds
 
 private const val MangaHeaderItemsCount = 3
 private const val MangaMaxColumns = 6
@@ -164,10 +167,11 @@ fun MangaPage(
     resultSenderViewModel: ResultSenderViewModel,
     objectLinksViewModel: ObjectLinksViewModel,
     closePage: () -> Unit,
-    /** (главы, с какой главы начать, ключ результата закрытия читалки) */
-    onOpenChapter: (List<ChapterInfo>, Int?, String) -> Unit = { _, _, _ -> },
+    /** (карточка, главы, с какой главы начать, ключ результата закрытия читалки) */
+    onOpenChapter: (ObjectData.Card.Manga, List<ChapterInfo>, Int?, String) -> Unit,
     onOpenCard: (ObjectData.Card.Manga) -> Unit = {},
-    getPageActions: (ObjectData.Card) -> List<CardExtraAction>
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>,
+    onDownloadChapter: (ObjectData.Card.Manga, ChapterInfo) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -195,7 +199,8 @@ fun MangaPage(
     }
 
     // ── карточка: сохранённая — из БД, web — из layer ──
-    val localId = layer.card.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0L }
+    val savedCard = mainViewModel.rememberSavedCard(layer.card)
+    val localId = savedCard.id.takeIf { it.isLocalId() }?.toLongId()?.takeIf { it > 0L }
     val entityFlow: Flow<ObjectEntity?> = remember(localId) {
         localId?.let { mainViewModel.getObjectByIdAsFlow(it) } ?: flowOf(null)
     }
@@ -387,7 +392,7 @@ fun MangaPage(
         if (loaded.items.isEmpty()) return
         val key = ResultKeys.getEpisodesPlayerClosedKey()
         readerClosedKey = key
-        onOpenChapter(loaded.items, position, key)
+        onOpenChapter(shown.copy(id = card.id), loaded.items, position, key)
     }
 
     Box(
@@ -758,7 +763,15 @@ fun MangaPage(
                                         tick()
                                         openChapter(chapter.position)
                                     }
-                            ) { ChapterPreview(chapter) }
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    ChapterPreview(chapter, modifier = Modifier.weight(1f))
+                                    DownloadMenu(
+                                        isAvailable = chapter.downloadableVariants().isNotEmpty(),
+                                        onDownload = { onDownloadChapter(card, chapter) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -196,6 +196,41 @@ fun YtDlpSettings(viewModel: MusicSettingsViewModel) {
 }
 
 @Composable
+fun YouTubeLoginSettings(viewModel: MusicSettingsViewModel, onLogin: () -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val isSignedIn by viewModel.isYouTubeSignedIn.collectAsStateWithLifecycle()
+
+    MusicSettingsColumn(
+        title = stringResource(R.string.settingsYouTubeLogin),
+        hint = stringResource(R.string.settingsYouTubeLoginHint)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(if (isSignedIn) R.string.youTubeSignedIn else R.string.youTubeSignedOut),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    if (isSignedIn) viewModel.signOutOfYouTube() else onLogin()
+                }
+            ) {
+                Text(
+                    text = stringResource(if (isSignedIn) R.string.Logout else R.string.youTubeLogin),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MusicSettingsColumn(
     title: String,
     hint: String? = null,

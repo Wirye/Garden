@@ -1283,6 +1283,8 @@ sealed interface ObjectData {
             override val externalId: String? = null,
             val authors: List<String> = emptyList(),
             val song: LinkData? = null,
+            /** Откуда скачан файл из [song]: пригодится, если файл пропадёт */
+            val sourceLink: LinkData? = null,
             val horizontalVideo: LinkData? = null,
             val musicBrainzCardId: String? = null,
             val lyrics: String? = null,

@@ -16,6 +16,11 @@ interface RecommendationRepository {
      * Поток сам не ограничивает количество: лишнее отсекает take().
      *
      * @param exclude то, что уже стоит в очереди
+     * @param withPopular когда похожее закончится, продолжить тем, что слушают чаще всего: сам пользователь и все
      */
-    fun recommend(seed: RecommendationSeed, exclude: List<ObjectData.Card.Music>): Flow<ObjectData.Card.Music>
+    fun recommend(
+        seed: RecommendationSeed,
+        exclude: List<ObjectData.Card.Music>,
+        withPopular: Boolean = true
+    ): Flow<ObjectData.Card.Music>
 }

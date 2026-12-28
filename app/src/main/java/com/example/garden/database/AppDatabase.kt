@@ -6,21 +6,26 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.example.garden.database.converters.Converters
+import com.example.garden.database.converters.DownloadConverters
 import com.example.garden.database.converters.GridGenreConverters
 import com.example.garden.database.converters.ImageDataConverter
 import com.example.garden.database.converters.LinkDataConverter
 import com.example.garden.database.converters.ObjectDataConverter
+import com.example.garden.database.dao.DownloadDao
 import com.example.garden.database.dao.HistoryDao
-import com.example.garden.database.dao.ObjectLinkDao
 import com.example.garden.database.dao.ObjectDataDao
+import com.example.garden.database.dao.ObjectLinkDao
 import com.example.garden.database.dao.RecentQueriesDao
+import com.example.garden.database.dao.SkipMarksDao
 import com.example.garden.database.dao.WebObjectDataDao
+import com.example.garden.database.entities.DownloadEntity
 import com.example.garden.database.entities.HistoryEntity
-import com.example.garden.database.entities.ObjectLinkEntity
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.ObjectFtsEntity
+import com.example.garden.database.entities.ObjectLinkEntity
 import com.example.garden.database.entities.RecentQueriesEntity
 import com.example.garden.database.entities.ResolvedObjectEntity
+import com.example.garden.database.entities.SkipMarksEntity
 import com.example.garden.database.entities.WebObjectEntity
 
 @Database(
@@ -31,9 +36,11 @@ import com.example.garden.database.entities.WebObjectEntity
         RecentQueriesEntity::class,
         WebObjectEntity::class,
         HistoryEntity::class,
+        DownloadEntity::class,
+        SkipMarksEntity::class,
     ],
     views = [ResolvedObjectEntity::class],
-    version = 51,
+    version = 52,
     exportSchema = false
 )
 @TypeConverters(
@@ -42,6 +49,7 @@ import com.example.garden.database.entities.WebObjectEntity
     LinkDataConverter::class,
     ObjectDataConverter::class,
     GridGenreConverters::class,
+    DownloadConverters::class,
 )
 abstract class AppDatabase : RoomDatabase() {
 
@@ -50,6 +58,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun resentQueriesDao(): RecentQueriesDao
     abstract fun webObjectDataDao(): WebObjectDataDao
     abstract fun historyDao(): HistoryDao
+    abstract fun downloadDao(): DownloadDao
+    abstract fun skipMarksDao(): SkipMarksDao
 
     companion object {
         @Volatile
@@ -73,6 +83,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "garden_beta.db"
             )
+                .addMigrations(MIGRATION_51_52)
                 .fallbackToDestructiveMigrationOnDowngrade(true)
                 .fallbackToDestructiveMigration(true)
                 .build()

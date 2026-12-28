@@ -1,5 +1,6 @@
 package com.example.garden.repository.stream
 
+import java.io.File
 import java.io.IOException
 
 data class StreamSource(
@@ -23,10 +24,17 @@ sealed class StreamException(message: String, cause: Throwable? = null) : IOExce
     /** yt-dlp не запускается на этом устройстве или в этой сборке: сеть ни при чём */
     class Engine(details: String?, cause: Throwable? = null) : StreamException(details.orEmpty(), cause)
 
+    /** «Sign in to confirm you’re not a bot»: YouTube не отдаёт видео без входа. Повторять бесполезно */
+    class SignInRequired(cause: Throwable? = null) : StreamException("YouTube просит войти в аккаунт", cause)
+
     /** Видео удалено, закрыто, либо yt-dlp устарел */
     class Unavailable(details: String?, cause: Throwable? = null) :
         StreamException("Не удалось получить поток: ${details.orEmpty()}", cause)
 }
+
+data class YouTubeTrack(val videoId: String, val title: String, val author: String, val durationMs: Long?)
+
+data class YouTubeAlbum(val title: String, val author: String, val imageUrl: String?, val tracks: List<YouTubeTrack>)
 
 interface StreamRepository {
     suspend fun getStreams(videoId: String): Result<VideoStreams>
@@ -36,6 +44,12 @@ interface StreamRepository {
 
     /** Ссылка перестала работать: в следующий раз её нужно получить заново */
     fun invalidate(videoId: String)
+
+    /** Скачать звук в папку [directory]. Недокачанный файл остаётся в ней, и следующий вызов его продолжит */
+    suspend fun downloadAudio(videoId: String, directory: File, onProgress: (Float) -> Unit): Result<File>
+
+    /** Список треков альбома YouTube Music. Сами видео при этом не запрашиваются */
+    suspend fun getAlbum(url: String): Result<YouTubeAlbum>
 
     suspend fun getYtDlpVersion(): String?
 
