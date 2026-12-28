@@ -1,102 +1,226 @@
 package com.example.garden.utils
 
 import com.example.garden.database.entities.ArtistType
-import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.EntitySourceType
+import com.example.garden.database.entities.GridGenreItem
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.LinkData
+import com.example.garden.database.entities.MusicGenre
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
+import com.example.garden.musicplayer.formatArtistRef
+import com.example.garden.utils.matching.NameVariant
+import com.example.garden.utils.matching.pickReadableName
+import com.github.wirye.listenBrainzkt.model.TopRecording
+import com.github.wirye.listenBrainzkt.model.TopReleaseGroup
+import com.github.wirye.listenBrainzkt.model.coverArtUrl
 import com.github.wirye.musicBrainzkt.model.Artist
+import com.github.wirye.musicBrainzkt.model.ArtistCreditObject
+import com.github.wirye.musicBrainzkt.model.CoverArtSize
+import com.github.wirye.musicBrainzkt.model.MbAlias
+import com.github.wirye.musicBrainzkt.model.MbRelation
 import com.github.wirye.musicBrainzkt.model.Recording
+import com.github.wirye.musicBrainzkt.model.Release
 import com.github.wirye.musicBrainzkt.model.ReleaseGroup
-import java.util.UUID
+import com.github.wirye.musicBrainzkt.model.coverArtUrl
 
-fun String.musicBrainzLongId(): Long =
-    runCatching { UUID.fromString(this).mostSignificantBits and Long.MAX_VALUE }
-        .getOrElse { hashCode().toLong() and Long.MAX_VALUE }
+private const val OFFICIAL = "Official"
+private const val SINGLE = "Single"
+private const val MUSIC_VIDEO = "music video"
 
-fun Recording.toObjectEntity(position: Int, sourceType: EntitySourceType = EntitySourceType.Web): ObjectEntity {
-    val longId = id.musicBrainzLongId()
-    val artistName = artistCredit?.joinToString("") { (it.name ?: it.artist.name.orEmpty()) + (it.joinphrase ?: "") } ?: ""
-    val card = ObjectData.Card.Music(
-        id = "${sourceType.name}_$longId",
-        position = position,
-        link = LinkData.Self,
-        isUserCreated = false,
-        name = title.orEmpty(),
-        author = artistName,
-        image = ImageData.Url("https://www.google.com/s2/favicons?domain=musicbrainz.org&sz=128"),
-        authors = artistCredit?.mapNotNull { it.name ?: it.artist.name } ?: emptyList(),
-        musicBrainzCardId = id
-    )
-    return ObjectEntity(
-        id = longId,
-        parentId = null,
-        source = sourceType,
-        page = PageType.Home,
-        position = position,
-        elementType = ElementType.MusicCard,
-        link = LinkData.Self,
-        isUserCreated = false,
-        name = title.orEmpty(),
-        info = card
+// ───────────────────────────── имена ─────────────────────────────
+
+private fun List<MbAlias>?.toNameVariants(): List<NameVariant> =
+    this?.sortedByDescending { it.primary == true }
+        ?.mapNotNull { alias -> alias.name?.let { NameVariant(it, alias.locale) } }
+        .orEmpty()
+
+/** Имя латиницей или кириллицей, если оно есть у MusicBrainz. */
+val Artist.readableName: String
+    get() = pickReadableName(name.orEmpty(), aliases.toNameVariants(), sortName)
+
+/** Авторы в формате карточки: «Имя%MB$id%MB$». */
+fun List<ArtistCreditObject>?.toArtistRefs(): List<String> =
+    this?.map { credit ->
+        val name = pickReadableName(
+            name = credit.name ?: credit.artist.name.orEmpty(),
+            aliases = credit.artist.aliases.toNameVariants(),
+            sortName = credit.artist.sortName
+        )
+        formatArtistRef(name, credit.artist.id)
+    }.orEmpty()
+
+// ───────────────────────────── издания и обложки ─────────────────────────────
+
+/** Самое раннее официальное издание; без официальных берётся самое раннее из остальных. */
+fun List<Release>.earliestOfficial(): Release? =
+    filter { it.status.equals(OFFICIAL, ignoreCase = true) }.ifEmpty { this }
+        .minByOrNull { it.date?.takeIf { date -> date.isNotBlank() } ?: "9999" }
+
+/** У записи своей обложки нет: берётся обложка альбома, в котором она вышла раньше всего. */
+private fun Recording.cover(): ImageData {
+    val release = releases?.earliestOfficial() ?: return ImageData.Url("")
+    return ImageData.Url(
+        release.releaseGroup?.coverArtUrl(CoverArtSize.MEDIUM_500) ?: release.coverArtUrl(CoverArtSize.MEDIUM_500)
     )
 }
 
-fun Artist.toObjectEntity(position: Int, sourceType: EntitySourceType = EntitySourceType.Web): ObjectEntity {
-    val longId = id.musicBrainzLongId()
-    val card = ObjectData.Card.Artist(
-        id = "${sourceType.name}_$longId",
-        position = position,
-        link = LinkData.Self,
-        isUserCreated = false,
-        name = name.orEmpty(),
-        author = disambiguation.orEmpty(),
-        image = ImageData.Url("https://www.google.com/s2/favicons?domain=musicbrainz.org&sz=128"),
+fun albumCoverUrl(releaseGroupMbid: String): String =
+    ReleaseGroup(id = releaseGroupMbid).coverArtUrl(CoverArtSize.MEDIUM_500)
+
+private fun String?.year(): Int? = this?.take(4)?.toIntOrNull()
+
+// ───────────────────────────── ссылки ─────────────────────────────
+
+/** Действующая ссылка на YouTube из url-rels. */
+fun List<MbRelation>?.youTubeUrl(): String? =
+    this?.filter { it.ended != true }
+        ?.firstNotNullOfOrNull { relation -> relation.url?.resource?.youTubeVideoId() }
+        ?.let { youTubeUrl(it) }
+
+/** MBID записи-клипа, если у трека он есть. */
+fun List<MbRelation>?.musicVideoRecordingId(): String? =
+    this?.firstOrNull { it.type.equals(MUSIC_VIDEO, ignoreCase = true) && it.recording != null }?.recording?.id
+
+// ───────────────────────────── жанры ─────────────────────────────
+
+private val tagToMusicGenre: Map<String, MusicGenre> = mapOf(
+    "rock" to MusicGenre.Rock,
+    "j-rock" to MusicGenre.Rock,
+    "alternative rock" to MusicGenre.Rock,
+    "jazz" to MusicGenre.Jazz,
+    "lo-fi" to MusicGenre.LoFi,
+    "lo-fi hip hop" to MusicGenre.LoFi,
+    "pop" to MusicGenre.Pop,
+    "j-pop" to MusicGenre.Pop,
+    "k-pop" to MusicGenre.Pop,
+    "classical" to MusicGenre.Classical,
+    "metal" to MusicGenre.Metal,
+    "heavy metal" to MusicGenre.Metal,
+    "electronic" to MusicGenre.Electronic,
+    "electropop" to MusicGenre.Electronic,
+    "hip hop" to MusicGenre.HipHop,
+    "country" to MusicGenre.Country,
+    "ambient" to MusicGenre.Ambient,
+)
+
+fun Recording.musicGenres(): List<GridGenreItem> =
+    (genres.orEmpty().map { it.name } + tags.orEmpty().map { it.name })
+        .mapNotNull { tagToMusicGenre[it.lowercase()] }
+        .distinct()
+
+/** Тег MusicBrainz для LB Radio. */
+val MusicGenre.musicBrainzTag: String
+    get() = when (this) {
+        MusicGenre.Rock -> "rock"
+        MusicGenre.Jazz -> "jazz"
+        MusicGenre.LoFi -> "lo-fi"
+        MusicGenre.Pop -> "pop"
+        MusicGenre.Classical -> "classical"
+        MusicGenre.Metal -> "metal"
+        MusicGenre.Electronic -> "electronic"
+        MusicGenre.HipHop -> "hip hop"
+        MusicGenre.Country -> "country"
+        MusicGenre.Ambient -> "ambient"
+    }
+
+// ───────────────────────────── карточки ─────────────────────────────
+
+private fun ObjectData.Card.toWebEntity(position: Int): ObjectEntity = ObjectEntity(
+    id = externalId?.uuidToLongId() ?: -1L,
+    parentId = null,
+    source = EntitySourceType.Web,
+    page = PageType.Music,
+    position = position,
+    elementType = getElementType(),
+    link = LinkData.Self,
+    isUserCreated = false,
+    name = name,
+    externalId = externalId,
+    info = this
+)
+
+/** Веб-карточка с готовым id "Web_...": одинаковым для одной и той же сущности. */
+@Suppress("UNCHECKED_CAST")
+private fun <T : ObjectData.Card> T.asWebCard(position: Int = 0): T =
+    toWebEntity(position).let { it.info.injectLocalObjectEntityData(it) as T }
+
+/**
+ * @param linksLoaded запись пришла вместе с url-rels: отсутствие ссылки значит, что её нет в MusicBrainz
+ */
+fun Recording.toMusicCard(position: Int = 0, linksLoaded: Boolean = false): ObjectData.Card.Music =
+    ObjectData.Card.Music(
+        name = title.orEmpty(),
+        authors = artistCredit.toArtistRefs(),
+        image = cover(),
+        genre = musicGenres(),
+        externalId = id,
+        durationMs = length,
+        song = relations.youTubeUrl()?.let { LinkData.Url(it) },
+        isLinkChecked = linksLoaded
+    ).asWebCard(position)
+
+fun Recording.toObjectEntity(position: Int): ObjectEntity = toMusicCard(position).toWebEntity(position)
+
+fun ReleaseGroup.toAlbumCard(position: Int = 0): ObjectData.Card.Album {
+    val refs = artistCredit.toArtistRefs()
+    return ObjectData.Card.Album(
+        name = title.orEmpty(),
+        author = refs.firstOrNull().orEmpty(),
+        authors = refs,
+        image = ImageData.Url(coverArtUrl(CoverArtSize.MEDIUM_500)),
+        isSingle = primaryType.equals(SINGLE, ignoreCase = true),
+        externalId = id,
+        albumType = primaryType,
+        year = firstReleaseDate.year()
+    ).asWebCard(position)
+}
+
+fun ReleaseGroup.toObjectEntity(position: Int): ObjectEntity = toAlbumCard(position).toWebEntity(position)
+
+fun Artist.toArtistCard(position: Int = 0, image: ImageData = ImageData.Url("")): ObjectData.Card.Artist =
+    ObjectData.Card.Artist(
+        name = readableName,
+        image = image,
         artistType = ArtistType.Music,
-        musicBrainzCardId = id
-    )
-    return ObjectEntity(
-        id = longId,
-        parentId = null,
-        source = sourceType,
-        page = PageType.Home,
-        position = position,
-        elementType = ElementType.ArtistCard,
-        link = LinkData.Self,
-        isUserCreated = false,
-        name = name.orEmpty(),
-        info = card
-    )
+        externalId = id
+    ).asWebCard(position)
+
+fun Artist.toObjectEntity(position: Int): ObjectEntity = toArtistCard(position).toWebEntity(position)
+
+fun webArtistCard(mbid: String?, name: String, position: Int = 0): ObjectData.Card.Artist =
+    ObjectData.Card.Artist(
+        name = name,
+        image = ImageData.Url(""),
+        artistType = ArtistType.Music,
+        externalId = mbid
+    ).asWebCard(position)
+
+/** Запись из статистики ListenBrainz. */
+fun TopRecording.toMusicCard(position: Int = 0): ObjectData.Card.Music = ObjectData.Card.Music(
+    name = recordingName.orEmpty(),
+    authors = listOf(formatArtistRef(artistName.orEmpty(), artistMbids.singleOrNull())),
+    image = ImageData.Url(coverArtUrl(caaReleaseMbid, caaId).orEmpty()),
+    externalId = recordingMbid,
+    durationMs = length
+).asWebCard(position)
+
+fun TopReleaseGroup.toAlbumCard(position: Int = 0): ObjectData.Card.Album {
+    val artistMbid = artist?.artists?.singleOrNull()?.artistMbid
+    val ref = formatArtistRef(artist?.name.orEmpty(), artistMbid)
+    return ObjectData.Card.Album(
+        name = releaseGroup?.name.orEmpty(),
+        author = ref,
+        authors = listOf(ref),
+        image = ImageData.Url(albumCoverUrl(releaseGroupMbid)),
+        isSingle = releaseGroup?.type.equals(SINGLE, ignoreCase = true),
+        externalId = releaseGroupMbid,
+        albumType = releaseGroup?.type,
+        year = releaseGroup?.date.year()
+    ).asWebCard(position)
 }
 
-fun ReleaseGroup.toObjectEntity(position: Int, sourceType: EntitySourceType = EntitySourceType.Web): ObjectEntity {
-    val longId = id.musicBrainzLongId()
-    val artistName = artistCredit?.joinToString("") { (it.name ?: it.artist.name.orEmpty()) + (it.joinphrase ?: "") } ?: ""
-    val card = ObjectData.Card.Album(
-        id = "${sourceType.name}_$longId",
-        position = position,
-        link = LinkData.Self,
-        isUserCreated = false,
-        name = title.orEmpty(),
-        author = artistName,
-        image = ImageData.Url("https://coverartarchive.org/release-group/$id/front-250"),
-        isSingle = primaryType?.equals("Single", ignoreCase = true) == true,
-        musicBrainzCardId = id,
-        authors = artistCredit?.mapNotNull { it.name ?: it.artist.name } ?: emptyList()
-    )
-    return ObjectEntity(
-        id = longId,
-        parentId = null,
-        source = sourceType,
-        page = PageType.Home,
-        position = position,
-        elementType = ElementType.AlbumCard,
-        link = LinkData.Self,
-        isUserCreated = false,
-        name = title.orEmpty(),
-        info = card
-    )
-}
+/** Альбомы отдельно, синглы и EP отдельно. */
+val ObjectData.Card.Album.isSingleOrEp: Boolean
+    get() = isSingle || albumType.equals(SINGLE, ignoreCase = true) || albumType.equals("EP", ignoreCase = true)

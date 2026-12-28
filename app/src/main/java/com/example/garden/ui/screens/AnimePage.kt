@@ -104,6 +104,7 @@ import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.YearSezon
 import com.example.garden.ui.components.AppAsyncImage
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CardPreview
 import com.example.garden.ui.components.CardWatchedProgressLine
 import com.example.garden.ui.components.CloseButton
@@ -175,6 +176,7 @@ fun AnimePage(
     closePage: () -> Unit,
     onOpenEpisode: (List<EpisodeInfo>, Int?, String) -> Unit = { _, _, _ -> },
     onOpenCard: (ObjectData.Card.Anime) -> Unit = {},
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -216,6 +218,13 @@ fun AnimePage(
         else null
 
     val card= (entity?.info?.injectLocalObjectEntityData(entity) as? ObjectData.Card.Anime) ?: layer.card
+
+    // лайки уходят в аккаунт только по anilibriaCardId, а серии и связанное берутся и по автоматической связи
+    val releaseId = card.anilibriaCardId ?: card.externalId?.toLongOrNull()
+
+    LaunchedEffect(card.id) { mainViewModel.matchCard(card) }
+
+    val pageActions = getPageActions(card)
 
     val genre = remember(card) { mutableStateOf(card.genre) }
 
@@ -269,6 +278,7 @@ fun AnimePage(
             } else {
                 AniLibriaClient.account.favorites.removeReleaseFromFavorites(card.anilibriaCardId)
             }
+            mainViewModel.onFavouritesChanged()
         }
     }
 
@@ -301,15 +311,15 @@ fun AnimePage(
         } else emptyList())
     }
 
-    val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.isWebId() || (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L))) && (it.anilibriaCardId == null || (it.anilibriaCardId != card.anilibriaCardId ))}) }
+    val finalGroups by remember(comparedGroups) { mutableStateOf(comparedGroups.filter { (it.id.isWebId() || (it.id.toLongId() != card.id.toLongId() && it.id.isLocalId() && (card.id.isLocalId() && it.id.toLongId() != -1L || it.id.toLongId() != 0L))) && (it.anilibriaCardId == null || (it.anilibriaCardId != releaseId ))}) }
 
     LaunchedEffect(card, updater) {
         val tracked = isContentRefreshing
         val loadJob = coroutineScope.launch {
-            if (card.anilibriaCardId != null) {
+            if (releaseId != null) {
                 val episodes = async {
                     withTimeout(10.seconds) {
-                        AniLibriaClient.releases.getRelease(card.anilibriaCardId)
+                        AniLibriaClient.releases.getRelease(releaseId)
                     }.onFailure {
                         // при неудачном обновлении не затираем уже загруженный список
                         if (episodes is ListState.Loading) {
@@ -322,7 +332,7 @@ fun AnimePage(
                                 emptyList()
                             withTimeout(10.seconds) {
                                 AniLibriaClient.releases.getReleaseEpisodesUserWatchedTimecodes(
-                                    card.anilibriaCardId
+                                    releaseId
                                 )
                                     .onSuccess { timecodes ->
                                         newWebEpisodes = webEpisodes.map { episode ->
@@ -363,7 +373,7 @@ fun AnimePage(
 
                 val groups = async {
                     withTimeout(10.seconds) {
-                        AniLibriaClient.releases.franchises.getFranchisesForRelease(card.anilibriaCardId)
+                        AniLibriaClient.releases.franchises.getFranchisesForRelease(releaseId)
                     }.onFailure {
                         if (webGroupsObjects is ListState.Loading) {
                             webGroupsObjects = ListState.Loaded(emptyList())
@@ -645,7 +655,7 @@ fun AnimePage(
                     isRefreshing = isRefreshing,
                     state = pullState,
                     // у локальных карточек нечего обновлять из сети
-                    enabled = card.anilibriaCardId != null,
+                    enabled = releaseId != null,
                     onRefresh = {
                         tick()
                         isInfoRefreshing = true
@@ -1055,6 +1065,25 @@ fun AnimePage(
                     onDismissRequest = { isExtraButtonsMenuOpened.value = false },
                     hazeState = LocalHazeLayers.current.mainScreen
                 ) {
+                    pageActions.forEach { action ->
+                        PopupMenuItem(
+                            text = stringResource(action.titleId),
+                            onClick = {
+                                tick()
+                                isExtraButtonsMenuOpened.value = false
+                                action.onClick()
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                )
+                            }
+                        )
+                    }
+
                     PopupMenuItem(
                         text = stringResource(R.string.AboutPage),
                         textColor = MaterialTheme.colorScheme.onSurface,

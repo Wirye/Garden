@@ -16,10 +16,22 @@ import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
+import com.example.garden.musicplayer.ArtistRef
+import com.example.garden.musicplayer.artistRefs
+import com.example.garden.musicplayer.format
+import com.example.garden.musicplayer.formatArtistRef
+import com.example.garden.musicplayer.parseArtistRef
+import com.example.garden.repository.uiRepository.MAX_CARDS_IN_CAROUSEL
 import com.example.garden.utils.getArtistType
+import com.example.garden.utils.manualExternalId
+import com.example.garden.utils.matching.matchesAny
 import com.example.garden.utils.toLongId
+import com.example.garden.utils.withCoverFallback
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+
+/** SQLite ограничивает число параметров в одном запросе */
+private const val MAX_SQL_VARIABLES = 500
 
 class ObjectRepositoryImpl(
     private val db: AppDatabase,
@@ -71,11 +83,11 @@ class ObjectRepositoryImpl(
                             ) as ObjectData.Carousel,
                             childs = it.childs
                                 .filter { child -> child.info is ObjectData.Card }
-                                .take(30)
+                                .take(MAX_CARDS_IN_CAROUSEL)
                                 .map { child ->
-                                    child.info.injectLocalObjectEntityData(
+                                    (child.info.injectLocalObjectEntityData(
                                         child
-                                    ) as ObjectData.Card
+                                    ) as ObjectData.Card).withCoverFallback()
                                 }
                         )
                     }
@@ -90,9 +102,9 @@ class ObjectRepositoryImpl(
             pagingData
                 .filter { it.info is ObjectData.Card }
                 .map {
-                    it.info.injectLocalObjectEntityData(
+                    (it.info.injectLocalObjectEntityData(
                         it
-                    ) as ObjectData.Card
+                    ) as ObjectData.Card).withCoverFallback()
                 }
         }
     }
@@ -105,9 +117,9 @@ class ObjectRepositoryImpl(
             pagingData
                 .filter { it.info is ObjectData.Card }
                 .map {
-                    it.info.injectLocalObjectEntityData(
+                    (it.info.injectLocalObjectEntityData(
                         it
-                    ) as ObjectData.Card
+                    ) as ObjectData.Card).withCoverFallback()
                 }
         }
     }
@@ -150,57 +162,74 @@ class ObjectRepositoryImpl(
         val elementType = resolveElementType(data)
 
         suspend fun processAuthor(author: String, card: ObjectData.Card): String {
-            val trimmed = author.trim()
-            if (trimmed.isEmpty()) return ""
+            val ref = parseArtistRef(author)
+            if (ref.name.isEmpty()) return ""
 
-            val existingId = dao.isAuthorExist(trimmed.lowercase())
-            return if (existingId != null) {
-                dao.getObjectById(existingId)?.name ?: trimmed
-            } else {
-                val maxPosition = getMaxChildPosition(1L) ?: -1
-                val artistType = card.getArtistType()
+            val existing = ref.musicBrainzId?.let { dao.getByExternalId(it, ElementType.ArtistCard) }
+                ?: dao.isAuthorExist(ref.name)?.let { dao.getObjectById(it) }
+            if (existing != null) {
+                return formatArtistRef(existing.name, ref.musicBrainzId ?: existing.externalId)
+            }
 
-                if (artistType != null) {
-                    dao.upsertObject(
-                        entity = ObjectEntity(
-                            parentId = 1L,
-                            page = PageType.Unspecified,
-                            position = maxPosition + 1,
-                            source = EntitySourceType.Local,
-                            link = LinkData.Self,
-                            isUserCreated = true,
-                            name = trimmed,
-                            elementType = ElementType.ArtistCard,
-                            info = ObjectData.Card.Artist(
-                                name = trimmed,
-                                image = ImageData.Url(""),
-                                artistType = artistType
-                            )
+            val maxPosition = getMaxChildPosition(1L) ?: -1
+            val artistType = card.getArtistType()
+
+            if (artistType != null) {
+                dao.upsertObject(
+                    entity = ObjectEntity(
+                        parentId = 1L,
+                        page = PageType.Unspecified,
+                        position = maxPosition + 1,
+                        source = EntitySourceType.Local,
+                        link = LinkData.Self,
+                        isUserCreated = true,
+                        name = ref.name,
+                        elementType = ElementType.ArtistCard,
+                        externalId = ref.musicBrainzId,
+                        info = ObjectData.Card.Artist(
+                            name = ref.name,
+                            image = ImageData.Url(""),
+                            artistType = artistType
                         )
                     )
-                }
-                trimmed
+                )
             }
+            return ref.format()
         }
 
-        val newData = if (data is ObjectData.Card) {
-            if (data is ObjectData.Card.Music) {
-                val updatedAuthors = data.authors
+        val withAuthors = when (data) {
+            is ObjectData.Card.Music, is ObjectData.Card.Album -> {
+                val updatedAuthors = data.authorsOrEmpty()
                     .map { processAuthor(it, data) }
                     .filter { it.isNotEmpty() }
 
                 if (updatedAuthors.isNotEmpty()) data.copyWithAuthors(updatedAuthors) else data
-            } else {
+            }
+
+            is ObjectData.Card -> {
                 if (data.author.isNotBlank()) {
-                    val updatedAuthor = processAuthor(data.author, data)
-                    data.copyWithAuthors(listOf(updatedAuthor))
+                    data.copyWithAuthors(listOf(processAuthor(data.author, data)))
                 } else {
                     data
                 }
             }
-        } else {
-            data
+
+            else -> data
         }
+
+        // Строка собирается заново, поэтому всё, чего нет в редакторе, переносится из старой
+        val old = existingId(data)?.let { dao.getRawObjectById(it) }
+        val merged = if (old != null) withAuthors.copyWithFavourite(old.info.favourite) else withAuthors
+
+        val manualId = (merged as? ObjectData.Card)?.manualExternalId
+        val oldManualId = (old?.info as? ObjectData.Card)?.manualExternalId
+        val externalId = when {
+            manualId != null -> manualId
+            oldManualId != null -> null // ручную связь убрали: сопоставление начнётся заново
+            else -> old?.externalId
+        }
+
+        val newData = merged.withFieldsOf(old?.info, isLinkChanged = externalId != old?.externalId)
 
         val entity = ObjectEntity(
             id = newData.id.toLongId(),
@@ -212,10 +241,38 @@ class ObjectRepositoryImpl(
             info = newData,
             isUserCreated = isUserCreated,
             name = newData.name,
+            externalId = externalId,
+            // id, который пользователь выбрал сам, больше не «не тот»
+            dontMatchExternalIds = old?.dontMatchExternalIds.orEmpty() - setOfNotNull(manualId),
             source = EntitySourceType.Local
         )
 
-        dao.upsertObject(entity)
+        val savedId = dao.upsertObject(entity)
+        if (savedId > 0L) savedId else entity.id
+    }
+
+    /** Поля, которых в редакторе нет: длительность трека, тип и год альбома. С новой связью они устаревают. */
+    private fun ObjectData.withFieldsOf(old: ObjectData?, isLinkChanged: Boolean): ObjectData = when {
+        this is ObjectData.Card.Music && old is ObjectData.Card.Music -> {
+            val isSameSource = song == old.song || (old.song !is LinkData.Device && !isLinkChanged)
+            if (isSameSource) copy(durationMs = durationMs ?: old.durationMs) else this
+        }
+
+        this is ObjectData.Card.Album && old is ObjectData.Card.Album && !isLinkChanged -> copy(
+            albumType = albumType ?: old.albumType,
+            year = year ?: old.year,
+            isSingle = isSingle || old.isSingle
+        )
+
+        else -> this
+    }
+
+    private fun existingId(data: ObjectData): Long? = data.id.toLongId().takeIf { it > 0L }
+
+    private fun ObjectData.authorsOrEmpty(): List<String> = when (this) {
+        is ObjectData.Card.Music -> authors
+        is ObjectData.Card.Album -> authors.ifEmpty { listOf(author) }
+        else -> emptyList()
     }
 
     override suspend fun insertSavedCarousel(entity: ObjectEntity) {
@@ -271,6 +328,7 @@ class ObjectRepositoryImpl(
     }
 
     override suspend fun getById(id: Long): ObjectEntity? = dao.getObjectById(id)
+    override suspend fun getRawById(id: Long): ObjectEntity? = dao.getRawObjectById(id)
     override fun getByIdAsFlow(id: Long): Flow<ObjectEntity?> = dao.getObjectByIdAsFlow(id)
 
     override suspend fun saveCarouselWithChilds(
@@ -296,4 +354,39 @@ class ObjectRepositoryImpl(
 
     override suspend fun getMaxChildPosition(parentId: Long?): Int? =
         dao.getMaxChildPosition(parentId)
+
+    override suspend fun getByExternalId(externalId: String, elementType: ElementType): ObjectEntity? =
+        dao.getByExternalId(externalId, elementType)
+
+    override suspend fun getByExternalIds(externalIds: List<String>, elementType: ElementType): List<ObjectEntity> =
+        externalIds.distinct().chunked(MAX_SQL_VARIABLES).flatMap { dao.getByExternalIds(it, elementType) }
+
+    override suspend fun getCardsByIds(ids: List<Long>): List<ObjectData.Card> {
+        val cards = ids.distinct().chunked(MAX_SQL_VARIABLES)
+            .flatMap { dao.getByIds(it) }
+            .associate { it.id to it.toCard() }
+        return ids.mapNotNull { cards[it] }
+    }
+
+    override suspend fun getCardsByArtist(artist: ArtistRef, elementType: ElementType): List<ObjectData.Card> =
+        dao.getOriginalsMentioning(artist.name, artist.musicBrainzId, elementType)
+            .mapNotNull { it.toCard() }
+            .filter { card ->
+                card.artistRefs().any { ref ->
+                    (artist.musicBrainzId != null && ref.musicBrainzId == artist.musicBrainzId) ||
+                            ref.name.matchesAny(listOf(artist.name))
+                }
+            }
+
+    override suspend fun getCardsByElementType(elementType: ElementType): List<ObjectData.Card> =
+        dao.getOriginalsByElementType(elementType).mapNotNull { it.toCard() }
+
+    override suspend fun findArtist(artist: ArtistRef): ObjectData.Card.Artist? {
+        val entity = artist.musicBrainzId?.let { dao.getByExternalId(it, ElementType.ArtistCard) }
+            ?: dao.getOriginalsByName(artist.name, ElementType.ArtistCard).firstOrNull()
+        return entity?.toCard() as? ObjectData.Card.Artist
+    }
+
+    private fun ObjectEntity.toCard(): ObjectData.Card? =
+        (info.injectLocalObjectEntityData(this) as? ObjectData.Card)?.withCoverFallback()
 }

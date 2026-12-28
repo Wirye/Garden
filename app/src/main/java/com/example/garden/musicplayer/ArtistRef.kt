@@ -16,8 +16,21 @@ fun parseArtistRef(raw: String): ArtistRef {
     return ArtistRef(raw.substring(0, start).trim(), id)
 }
 
-/** Имена авторов трека для показа (без служебных %MB$..%MB$). */
-fun ObjectData.Card.Music.artistNames(): List<String> =
-    authors.map { parseArtistRef(it).name }
-        .ifEmpty { listOf(parseArtistRef(author).name) }
-        .filter { it.isNotBlank() }
+/** Обратное к [parseArtistRef]: без id остаётся просто имя. */
+fun formatArtistRef(name: String, musicBrainzId: String?): String =
+    if (musicBrainzId.isNullOrBlank()) name.trim() else "${name.trim()}$MB_MARKER$musicBrainzId$MB_MARKER"
+
+fun ArtistRef.format(): String = formatArtistRef(name, musicBrainzId)
+
+/** Авторы карточки вместе с их MBID. У треков и альбомов их может быть несколько. */
+fun ObjectData.Card.artistRefs(): List<ArtistRef> {
+    val raw = when (this) {
+        is ObjectData.Card.Music -> authors.ifEmpty { listOf(author) }
+        is ObjectData.Card.Album -> authors.ifEmpty { listOf(author) }
+        else -> listOf(author)
+    }
+    return raw.map { parseArtistRef(it) }.filter { it.name.isNotBlank() }
+}
+
+/** Имена авторов для показа (без служебных %MB$..%MB$). */
+fun ObjectData.Card.artistNames(): List<String> = artistRefs().map { it.name }

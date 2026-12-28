@@ -2,6 +2,7 @@ package com.example.garden.ui.screens
 
 import android.util.Log
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -68,6 +70,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.garden.AniLibriaClient
 import com.example.garden.GlobalSearchState
@@ -86,14 +89,20 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.PlayListType
 import com.example.garden.database.entities.SizeType
+import com.example.garden.musicplayer.parseArtistRef
+import com.example.garden.repository.queue.QueueSource
 import com.example.garden.ui.components.AniLibriaReLoginAskBottomSheet
 import com.example.garden.ui.components.CardChoice
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CarouselChildsEdit
 import com.example.garden.ui.components.MainPageBottomBar
 import com.example.garden.ui.components.MainPageTopBar
 import com.example.garden.ui.components.PageChildsEdit
 import com.example.garden.ui.components.icons.AddIco
+import com.example.garden.ui.components.icons.EyeOffIco
 import com.example.garden.ui.components.icons.FolderIco
+import com.example.garden.ui.components.icons.LinkOffIco
+import com.example.garden.ui.components.icons.PlaylistPlayIco
 import com.example.garden.ui.screens.musicplayer.MusicPlayer
 import com.example.garden.ui.theme.LocalWindowInfo
 import com.example.garden.ui.theme.dimens
@@ -103,16 +112,24 @@ import com.example.garden.ui.utils.hazeSourcesForUpperLayers
 import com.example.garden.ui.utils.toLayerCreateCardPage
 import com.example.garden.ui.utils.toLayerCreateCarouselPage
 import com.example.garden.ui.utils.toObjectData
+import com.example.garden.utils.UserMessages
+import com.example.garden.utils.getElementType
+import com.example.garden.utils.isAutoLinked
 import com.example.garden.utils.isLocalId
+import com.example.garden.utils.isUnavailable
 import com.example.garden.utils.toLongId
+import com.example.garden.utils.withMediaDuration
 import com.example.garden.viewmodel.AuthViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MainViewModel
+import com.example.garden.viewmodel.MusicPagesViewModel
 import com.example.garden.viewmodel.MusicPlayerViewModel
+import com.example.garden.viewmodel.MusicSettingsViewModel
 import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.RecentQueriesViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.example.garden.viewmodel.SearchViewModel
+import com.example.garden.viewmodel.WatchAllSource
 import com.github.wirye.anilibriakt.exception.AniLibriaException
 import com.github.wirye.anilibriakt.model.UserProfileFields
 import dev.chrisbanes.haze.HazeState
@@ -121,7 +138,10 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -145,11 +165,34 @@ fun MainScreen(
     recentQueriesViewModel: RecentQueriesViewModel,
     searchViewModel: SearchViewModel,
     objectLinksViewModel: ObjectLinksViewModel,
-    authManager: AuthManager
+    musicPagesViewModel: MusicPagesViewModel,
+    musicSettingsViewModel: MusicSettingsViewModel,
+    authManager: AuthManager,
+    messages: UserMessages
 ) {
     val backStack = layersViewModel.backStack
 
     val mainViewModel: MainViewModel = viewModel()
+    val musicPlayerViewModel: MusicPlayerViewModel = viewModel()
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        messages.messages.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    }
+
+    LaunchedEffect(Unit) {
+        // вошли в аккаунт AniLibria или вышли из него: избранное другое
+        authManager.authStateFlow.map { it.isAniLibriaAuthorized }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { mainViewModel.onFavouritesChanged() }
+    }
+
+    val playingTrack = musicPlayerViewModel.state.collectAsStateWithLifecycle().value.track
+    LaunchedEffect(playingTrack != null) {
+        if (playingTrack != null) layersViewModel.restoreMusicPlayer(playingTrack)
+    }
+
     val mainPagesBackStack = layersViewModel.mainPagesStack
     val hazeLayers = remember { HazeLayers() }
 
@@ -245,7 +288,9 @@ fun MainScreen(
                                 authViewModel = authViewModel,
                                 recentQueriesViewModel = recentQueriesViewModel,
                                 searchViewModel = searchViewModel,
-                                objectLinksViewModel = objectLinksViewModel
+                                objectLinksViewModel = objectLinksViewModel,
+                                musicPagesViewModel = musicPagesViewModel,
+                                musicSettingsViewModel = musicSettingsViewModel
                             )
                         }
                     }
@@ -318,8 +363,20 @@ fun MainScreen(
                     layersViewModel = layersViewModel,
                     bottomBarVisible = backStack.last { it !is MusicPlayer } is MainPage,
                     bottomBarHeight = bottomBarHeight.value,
-                    mainViewModel = mainViewModel,
-                    onOpenArtist = { artistName -> Log.e("ARTIST NAME", artistName) },
+                    musicPlayerViewModel = musicPlayerViewModel,
+                    onOpenArtist = { rawArtist ->
+                        coroutine.launch {
+                            val artist = mainViewModel.getArtistCard(parseArtistRef(rawArtist))
+                            mainViewModel.registerOpen(artist)
+                            // открытие слоя само сворачивает плеер
+                            layersViewModel.openLayer(ArtistPage(card = artist))
+                        }
+                    },
+                    onToggleFavourite = { track ->
+                        coroutine.launch {
+                            mainViewModel.updateFavourite(track.id.toLongId(), !track.favourite)
+                        }
+                    }
                 )
 
                 Box {
@@ -360,88 +417,111 @@ private fun LayerContent(
     authViewModel: AuthViewModel,
     recentQueriesViewModel: RecentQueriesViewModel,
     searchViewModel: SearchViewModel,
-    objectLinksViewModel: ObjectLinksViewModel
+    objectLinksViewModel: ObjectLinksViewModel,
+    musicPagesViewModel: MusicPagesViewModel,
+    musicSettingsViewModel: MusicSettingsViewModel
 ) {
     val mainViewModel: MainViewModel = viewModel()
+    val musicPlayerViewModel: MusicPlayerViewModel = viewModel()
+    val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+
+    fun playFirst(
+        candidates: List<ObjectData.Card.Music>,
+        source: (ObjectData.Card.Music) -> QueueSource
+    ) = musicPlayerViewModel.playFirst(candidates, source) { card ->
+        layersViewModel.openLayer(MusicPlayer(card = card))
+    }
+
+    /** Играть список с [startIndex], а если его нет, с первого трека, который можно проиграть. */
+    fun playTracks(tracks: List<ObjectData.Card.Music>, startIndex: Int?, source: QueueSource) {
+        val candidates = if (startIndex != null) listOf(tracks[startIndex]) else tracks.filter { !it.isUnavailable }
+        playFirst(candidates) { source }
+    }
+
+    suspend fun <T : ObjectData.Card> findLocalVersion(card: T): ObjectData.Card? = when {
+        card.id.isLocalId() -> mainViewModel.getRootObjectById(card.id.toLongId()) as? ObjectData.Card
+        card is ObjectData.Card.Anime -> card.anilibriaCardId?.let { mainViewModel.getCardByAniLibriaCardId(it) }
+        card is ObjectData.Card.Manga -> card.mangadexCardId?.let { mainViewModel.getCardByMangaDexCardId(it) }
+        else -> null
+    } ?: card.externalId?.let { mainViewModel.getCardByExternalId(it, card.getElementType()) }
+
     fun openCard(data: ObjectData) {
+        if (data !is ObjectData.Card) return
         coroutineScope.launch {
-            when (data) {
-                is ObjectData.Card.Anime -> {
-                    if (data.id.isLocalId()) {
-                        val card =
-                            mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Anime
+            val card = findLocalVersion(data) ?: if (data.id.isLocalId()) return@launch else data
 
-                        if (card != null) {
-                            layersViewModel.openLayer(
-                                AnimePage(
-                                    card = card,
-                                    uiState = AnimePageUiState.Episodes
-                                )
-                            )
-                        }
-                    } else {
-                        val card =
-                            if (data.anilibriaCardId == null) data else mainViewModel.getCardByAniLibriaCardId(
-                                data.anilibriaCardId
-                            ) ?: data
+            when (card) {
+                is ObjectData.Card.Anime -> layersViewModel.openLayer(
+                    AnimePage(
+                        card = card,
+                        uiState = AnimePageUiState.Episodes
+                    )
+                )
 
-                        layersViewModel.openLayer(
-                            AnimePage(
-                                card = card,
-                                uiState = AnimePageUiState.Episodes
-                            )
-                        )
-                    }
-                }
+                is ObjectData.Card.Manga -> layersViewModel.openLayer(
+                    MangaPage(
+                        card = card,
+                        uiState = MangaPageUiState.Chapters
+                    )
+                )
 
-                is ObjectData.Card.Manga -> {
-                    if (data.id.isLocalId()) {
-                        val card =
-                            mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Manga
-
-                        if (card != null) {
-                            layersViewModel.openLayer(
-                                MangaPage(
-                                    card = card,
-                                    uiState = MangaPageUiState.Chapters
-                                )
-                            )
-                        }
-                    } else {
-                        val card =
-                            if (data.mangadexCardId == null) data else mainViewModel.getCardByMangaDexCardId(
-                                data.mangadexCardId
-                            ) ?: data
-
-                        layersViewModel.openLayer(
-                            MangaPage(
-                                card = card,
-                                uiState = MangaPageUiState.Chapters
-                            )
-                        )
-                    }
-                }
+                is ObjectData.Card.Artist -> layersViewModel.openLayer(ArtistPage(card = card))
+                is ObjectData.Card.Album -> layersViewModel.openLayer(AlbumPage(card = card))
+                is ObjectData.Card.Playlist -> layersViewModel.openLayer(PlaylistPage(card = card))
 
                 is ObjectData.Card.Music -> {
-                    if (data.id.isLocalId()) {
-                        val card = (mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card.Music) ?: data
-                        layersViewModel.openLayer(
-                            layer = MusicPlayer(
-                                card = card
-                            )
-                        )
-                    } else {
-                        layersViewModel.openLayer(
-                            layer = MusicPlayer(
-                                card = data
-                            )
-                        )
-                    }
+                    playFirst(listOf(card)) { QueueSource.Single }
+                    // прослушивание засчитывает сервис, а не нажатие
+                    return@launch
                 }
-
-                else -> {}
             }
+            mainViewModel.registerOpen(card)
+        }
+    }
+
+    fun getCardActions(
+        card: ObjectData.Card,
+        collectionType: CollectionType = CollectionType.None
+    ): List<CardExtraAction> = buildList {
+        if (card is ObjectData.Card.Music && !card.isUnavailable) {
+            add(
+                CardExtraAction(
+                    titleId = R.string.playNext,
+                    icon = PlaylistPlayIco,
+                    onClick = { musicPlayerViewModel.playNext(card) }
+                )
+            )
+        }
+        if (card.isAutoLinked) {
+            add(
+                CardExtraAction(
+                    titleId = R.string.wrongMatch,
+                    icon = LinkOffIco,
+                    onClick = { mainViewModel.rejectMatch(card) }
+                )
+            )
+        }
+        if (collectionType == CollectionType.Latest || collectionType == CollectionType.SpeedDial) {
+            add(
+                CardExtraAction(
+                    titleId = R.string.removeFromList,
+                    icon = EyeOffIco,
+                    onClick = { mainViewModel.removeFromCollection(collectionType, card) }
+                )
+            )
+        }
+    }
+
+    fun openEditCardPage(data: ObjectData.Card, parentId: Long, carouselType: CarouselType) {
+        coroutineScope.launch {
+            val info = mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card ?: return@launch
+            layersViewModel.openLayer(
+                info.toLayerCreateCardPage(
+                    parentId = parentId,
+                    carouselType = carouselType
+                )
+            )
         }
     }
 
@@ -483,6 +563,17 @@ private fun LayerContent(
                         }
                     }
                 )
+            }
+
+            fun deleteCard(id: String) {
+                coroutineScope.launch {
+                    val card = mainViewModel.getRootObjectById(id.toLongId())
+                    if (card is ObjectData.Card.Artist) {
+                        deleteAuthorState = Triple(true, card.name, id.toLongId())
+                    } else {
+                        mainViewModel.deleteObjectById(id.toLongId())
+                    }
+                }
             }
 
             when (layer) {
@@ -661,17 +752,7 @@ private fun LayerContent(
                             }
                         },
                         openEditCardPage = { data, parentId, carouselType ->
-                            coroutineScope.launch {
-                                val info =
-                                    mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card
-                                        ?: return@launch
-                                layersViewModel.openLayer(
-                                    info.toLayerCreateCardPage(
-                                        parentId = parentId.toLongId(),
-                                        carouselType = carouselType
-                                    )
-                                )
-                            }
+                            openEditCardPage(data, parentId.toLongId(), carouselType)
                         },
                         openEditPage = {
                             isEditPageChildsExpanded = true
@@ -680,16 +761,7 @@ private fun LayerContent(
                             editingCarouselId = it.toLongId()
                             isEditCarouselChildsExpanded = true
                         },
-                        deleteCard = { id ->
-                            coroutineScope.launch {
-                                val card = mainViewModel.getRootObjectById(id.toLongId())
-                                if (card is ObjectData.Card.Artist) {
-                                    deleteAuthorState = Triple(true, card.name, id.toLongId())
-                                } else {
-                                    mainViewModel.deleteObjectById(id.toLongId())
-                                }
-                            }
-                        },
+                        deleteCard = ::deleteCard,
                         deleteCarousel = { id ->
                             coroutineScope.launch {
                                 mainViewModel.deleteObjectById(id.toLongId())
@@ -709,7 +781,20 @@ private fun LayerContent(
                         },
                         onClickCard = {
                             openCard(it)
-                        }
+                        },
+                        onWatchAll = { carousel ->
+                            layersViewModel.openLayer(
+                                WatchAll(
+                                    title = carousel.name,
+                                    source = WatchAllSource.Carousel(
+                                        id = carousel.id.toLongId(),
+                                        carouselType = carousel.carouselType,
+                                        collectionType = carousel.carouselCollectionType
+                                    )
+                                )
+                            )
+                        },
+                        getCardActions = ::getCardActions
                     )
                 }
 
@@ -735,13 +820,12 @@ private fun LayerContent(
                         },
                         onOpenCard = {
                             openCard(it)
-                        }
+                        },
+                        getPageActions = { getCardActions(it) }
                     )
                 }
 
                 is VideoPlayer -> {
-                    val musicPlayerViewModel: MusicPlayerViewModel = viewModel()
-
                     LaunchedEffect(Unit) {
                         musicPlayerViewModel.pause()
                     }
@@ -767,7 +851,8 @@ private fun LayerContent(
                                 searchViewModel = searchViewModel,
                                 resultSenderViewModel = resultSenderViewModel,
                                 layer = layer,
-                                onCardClick = { openCard(it) }
+                                onCardClick = { openCard(it) },
+                                getCardActions = { getCardActions(it) }
                             )
                         }
                     }
@@ -784,9 +869,8 @@ private fun LayerContent(
                         resultSenderViewModel = resultSenderViewModel,
                         onClose = closeLayer,
                         onCloseAndApply = { objData, layer ->
-                            Log.e("CARD", "$objData")
                             coroutineScope.launch {
-                                mainViewModel.saveObject(objData, PageType.Home, layer.parentId)
+                                mainViewModel.saveObject(objData.withMediaDuration(context), PageType.Home, layer.parentId)
                                 val linkTargetObjId = layer.linkTargetObjId
                                 try {
                                     if (objData.id.isLocalId() && (objData.id.toLongId() != 0L || objData.id.toLongId() != -1L)) {
@@ -830,6 +914,7 @@ private fun LayerContent(
                 is AppSettings -> {
                     AppSettings(
                         authViewModel = authViewModel,
+                        musicSettingsViewModel = musicSettingsViewModel,
                         layersViewModel = layersViewModel,
                         onClose = closeLayer
                     )
@@ -850,28 +935,10 @@ private fun LayerContent(
                         layer = layer,
                         closeLayer = closeLayer,
                         onClickCard = { openCard(it) },
-                        deleteCard = { id ->
-                            coroutineScope.launch {
-                                val card = mainViewModel.getRootObjectById(id.toLongId())
-                                if (card is ObjectData.Card.Artist) {
-                                    deleteAuthorState = Triple(true, card.name, id.toLongId())
-                                } else {
-                                    mainViewModel.deleteObjectById(id.toLongId())
-                                }
-                            }
-                        },
+                        getCardActions = { getCardActions(it) },
+                        deleteCard = ::deleteCard,
                         openEditCardPage = { data ->
-                            coroutineScope.launch {
-                                val info =
-                                    mainViewModel.getRootObjectById(data.id.toLongId()) as? ObjectData.Card
-                                        ?: return@launch
-                                layersViewModel.openLayer(
-                                    info.toLayerCreateCardPage(
-                                        parentId = 1L,
-                                        carouselType = CarouselType.Anime
-                                    )
-                                )
-                            }
+                            openEditCardPage(data, parentId = 1L, carouselType = CarouselType.Anime)
                         },
                         openCreateCardPage = {
                             layersViewModel.openLayer(
@@ -919,12 +986,14 @@ private fun LayerContent(
                         )
                     },
                     onOpenCard = { openCard(it) },
+                    getPageActions = { getCardActions(it) }
                 )
 
                 is MangaReader -> MangaReaderScreen(
                     chapters = layer.chapters,
                     title = layer.title,
-                    id = layer.id,
+                    // у веб-карточки в БД ничего нет, поэтому сохранять прогресс некуда
+                    id = layer.cardId.takeIf { it > 0 },
                     closeLayer = {
                         resultSenderViewModel.sendResult(layer.resultKey, Unit) // как при закрытии плеера
                         closeLayer()
@@ -935,6 +1004,66 @@ private fun LayerContent(
                 )
 
                 is MusicPlayer -> {}
+
+                is ArtistPage -> ArtistPage(
+                    layer = layer,
+                    mainViewModel = mainViewModel,
+                    musicPagesViewModel = musicPagesViewModel,
+                    closePage = closeLayer,
+                    onOpenCard = { openCard(it) },
+                    onPlay = { playTracks(it, startIndex = null, source = QueueSource.Single) },
+                    onRadio = { artist ->
+                        musicPlayerViewModel.playRadio(artist) { card ->
+                            layersViewModel.openLayer(MusicPlayer(card = card))
+                        }
+                    },
+                    onWatchAll = { title, source ->
+                        layersViewModel.openLayer(WatchAll(title = title, source = source))
+                    },
+                    getCardActions = { getCardActions(it) }
+                )
+
+                is AlbumPage -> AlbumPage(
+                    layer = layer,
+                    mainViewModel = mainViewModel,
+                    musicPagesViewModel = musicPagesViewModel,
+                    closePage = closeLayer,
+                    onOpenArtist = { openCard(it) },
+                    onPlay = { tracks, startIndex ->
+                        playTracks(tracks, startIndex, QueueSource.Album(tracks))
+                    },
+                    getCardActions = { getCardActions(it) }
+                )
+
+                is PlaylistPage -> PlaylistPage(
+                    layer = layer,
+                    mainViewModel = mainViewModel,
+                    musicPagesViewModel = musicPagesViewModel,
+                    closePage = closeLayer,
+                    onOpenCard = { openCard(it) },
+                    onPlay = { tracks, startIndex ->
+                        playTracks(tracks, startIndex, QueueSource.Playlist(tracks))
+                    },
+                    getCardActions = { getCardActions(it) }
+                )
+
+                is WatchAll -> WatchAllPage(
+                    layer = layer,
+                    musicPagesViewModel = musicPagesViewModel,
+                    closePage = closeLayer,
+                    onOpenCard = { openCard(it) },
+                    onEditCard = { card ->
+                        val source = layer.source as? WatchAllSource.Carousel ?: return@WatchAllPage
+                        openEditCardPage(card, source.id, source.carouselType)
+                    },
+                    onDeleteCard = ::deleteCard,
+                    getCardActions = { card ->
+                        getCardActions(
+                            card,
+                            (layer.source as? WatchAllSource.Carousel)?.collectionType ?: CollectionType.None
+                        )
+                    }
+                )
 
                 is LyricsEditor -> {
                     LyricsEditorPage(
@@ -969,7 +1098,9 @@ private fun LayerScreen(
     authViewModel: AuthViewModel,
     recentQueriesViewModel: RecentQueriesViewModel,
     searchViewModel: SearchViewModel,
-    objectLinksViewModel: ObjectLinksViewModel
+    objectLinksViewModel: ObjectLinksViewModel,
+    musicPagesViewModel: MusicPagesViewModel,
+    musicSettingsViewModel: MusicSettingsViewModel
 ) {
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -1175,7 +1306,9 @@ private fun LayerScreen(
                 authViewModel = authViewModel,
                 recentQueriesViewModel = recentQueriesViewModel,
                 searchViewModel = searchViewModel,
-                objectLinksViewModel = objectLinksViewModel
+                objectLinksViewModel = objectLinksViewModel,
+                musicPagesViewModel = musicPagesViewModel,
+                musicSettingsViewModel = musicSettingsViewModel
             )
         }
     }

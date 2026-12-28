@@ -80,6 +80,7 @@ fun Layer.CreateCardPage.toObjectData() : ObjectData {
                 image = image ?: ImageData.Url(""),
                 position = cardPosition,
                 link = LinkData.Self,
+                authors = authorsList.filter { it.isNotBlank() },
                 songs = cardsList,
                 musicBrainzCardId = musicBrainzCardId
             )

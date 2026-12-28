@@ -1,49 +1,46 @@
 package com.example.garden.repository.uiRepository
 
 import androidx.paging.PagingData
+import androidx.paging.cachedIn
 import androidx.paging.map
 import com.example.garden.database.ObjectWithChilds2
-import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.webObjects.WebObjectsRepository
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.example.garden.ui.utils.availableCardTypes
+import com.example.garden.utils.asReadOnly
+import com.example.garden.utils.getElementType
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+
+/** Больше карточек на главных экранах карусель не показывает: остальные открываются через «Смотреть все» */
+const val MAX_CARDS_IN_CAROUSEL = 30
 
 class UiRepositoryImpl(
     private val objectRepository: ObjectRepository,
     private val webObjectsRepository: WebObjectsRepository
 ) : UiRepository {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    override fun getPagePagingObjects(page: PageType): Flow<PagingData<ObjectWithChilds2>> {
-        return webObjectsRepository.getAllChildsWithCollectionType()
-            .flatMapLatest { webObjects ->
-                objectRepository.getPagePagingObjects(page)
-                    .map { pagingData ->
-                        pagingData.map { carousel ->
-                            val collectionType = carousel.parent.carouselCollectionType
+    override fun getPagePagingObjects(page: PageType, scope: CoroutineScope): Flow<PagingData<ObjectWithChilds2>> {
+        // cachedIn до combine: изменение списков не перезагружает страницу с начала
+        return objectRepository.getPagePagingObjects(page)
+            .cachedIn(scope)
+            .combine(webObjectsRepository.getSystemCollections()) { pagingData, collections ->
+                pagingData.map { carousel ->
+                    val collectionType = carousel.parent.carouselCollectionType
+                    if (collectionType.isAddCardEnable) return@map carousel
 
-                            if (collectionType != CollectionType.None) {
-                                val startWebObjectPosition = carousel.childs.size
-
-                                val webObjectsForCarousel = webObjects[collectionType].orEmpty()
-                                    .mapIndexed { index, entity ->
-                                        entity.info.injectWebObjectEntityData(entity)
-                                            .copyWithPosition(index + startWebObjectPosition)
-                                    }
-                                    .filterIsInstance<ObjectData.Card>()
-
-                                carousel.copy(
-                                    childs = carousel.childs + webObjectsForCarousel
-                                )
-                            } else {
-                                carousel
-                            }
-                        }
-                    }
+                    val allowedTypes = carousel.parent.carouselType.availableCardTypes()
+                    carousel.copy(
+                        childs = collections[collectionType].orEmpty()
+                            .filter { it.getElementType() in allowedTypes }
+                            .take(MAX_CARDS_IN_CAROUSEL)
+                            // правят и удаляют карточки там, где они лежат, а не в системных каруселях
+                            .mapIndexed { index, card -> card.copyWithPosition(index).asReadOnly() }
+                            .filterIsInstance<ObjectData.Card>()
+                    )
+                }
             }
     }
 }

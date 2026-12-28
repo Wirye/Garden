@@ -3,10 +3,14 @@ package com.example.garden.database.converters
 import androidx.room.TypeConverter
 import com.example.garden.database.entities.CardSize
 import com.example.garden.database.entities.CarouselType
+import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.LayoutType
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.SizeType
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 class Converters {
     @TypeConverter
@@ -38,4 +42,17 @@ class Converters {
     fun fromLayoutType(value: LayoutType): String = value.name
     @TypeConverter
     fun toLayoutType(value: String): LayoutType = LayoutType.valueOf(value)
+
+    @TypeConverter
+    fun fromCollectionType(value: CollectionType): String = value.name
+    @TypeConverter
+    fun toCollectionType(value: String): CollectionType = CollectionType.valueOf(value)
+
+    @TypeConverter
+    fun fromStringList(value: List<String>): String =
+        Json.encodeToString(ListSerializer(String.serializer()), value)
+    @TypeConverter
+    fun toStringList(value: String?): List<String> =
+        if (value.isNullOrEmpty()) emptyList()
+        else runCatching { Json.decodeFromString(ListSerializer(String.serializer()), value) }.getOrDefault(emptyList())
 }

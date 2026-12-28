@@ -58,6 +58,7 @@ import com.example.garden.ui.components.icons.RepeatOneIco
 import com.example.garden.ui.components.icons.SkipNextFilledIco
 import com.example.garden.ui.components.icons.SkipPreviousFilledIco
 import com.example.garden.ui.theme.dimens
+import com.example.garden.utils.isLocalId
 import com.example.garden.ui.theme.spacing
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToInt
@@ -297,7 +298,9 @@ fun ExpandedFullscreenContent(
                         modifier = Modifier.padding(horizontal = 8.dp)
                     )
                 }
-                FavouriteButton(favourite = favourite, onClick = actions.onToggleFavourite, colors = onVideo)
+                if (track.id.isLocalId()) {
+                    FavouriteButton(favourite = favourite, onClick = actions.onToggleFavourite, colors = onVideo)
+                }
             }
 
             Column(
@@ -466,7 +469,10 @@ private fun TrackHeader(
                 AuthorsLine(t, colors.contentVariant, actions.onOpenArtist)
             }
         }
-        FavouriteButton(favourite = favourite, onClick = actions.onToggleFavourite, colors = colors)
+        // в избранное, как и везде, добавляются только сохранённые карточки
+        if (track.id.isLocalId()) {
+            FavouriteButton(favourite = favourite, onClick = actions.onToggleFavourite, colors = colors)
+        }
     }
 }
 

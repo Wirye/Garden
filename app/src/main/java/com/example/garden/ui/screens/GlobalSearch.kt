@@ -1,6 +1,5 @@
 package com.example.garden.ui.screens
 
-import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -63,10 +63,10 @@ import com.example.garden.database.entities.CardSize
 import com.example.garden.database.entities.EntitySourceType
 import com.example.garden.database.entities.LayoutType
 import com.example.garden.database.entities.ObjectData
-import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.RecentQueriesEntity
 import com.example.garden.database.entities.SizeType
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CloseButton
 import com.example.garden.ui.components.FlatGridCarousel
 import com.example.garden.ui.components.ShapesLoadingIndicator
@@ -78,7 +78,6 @@ import com.example.garden.ui.theme.windowInfo
 import com.example.garden.ui.utils.blockGestures
 import com.example.garden.ui.utils.clearFocus
 import com.example.garden.utils.search.searchInList
-import com.example.garden.viewmodel.ListSearchState
 import com.example.garden.viewmodel.RecentQueriesViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.example.garden.viewmodel.SearchViewModel
@@ -93,7 +92,8 @@ fun GlobalSearch(
     closeLayer: () -> Unit,
     recentQueriesViewModel: RecentQueriesViewModel,
     searchViewModel: SearchViewModel,
-    onCardClick: (ObjectData.Card) -> Unit
+    onCardClick: (ObjectData.Card) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction>
 ) {
     if (layer.info is OverLayLayer.GlobalSearch) {
         val haptic = LocalHapticFeedback.current
@@ -125,92 +125,18 @@ fun GlobalSearch(
             keyboardController?.show()
         }
 
-        val localBDSearchState =
-            searchViewModel.localSearchFlow.collectAsStateWithLifecycle(initialValue = ListSearchState.Loading)
-
-        val localBDSearch = remember(localBDSearchState.value) {
-            if (localBDSearchState.value is ListSearchState.Success) {
-                (localBDSearchState.value as ListSearchState.Success).items
-            } else {
-                emptyList()
-            }
-        }
-
-        val localBDSearchCarouselName = stringResource(R.string.OnDevice)
-
-        val aniLibertySearchState =
-            searchViewModel.aniLibriaSearchFlow.collectAsStateWithLifecycle(initialValue = ListSearchState.Loading)
-
-        val aniLibertySearch = remember(aniLibertySearchState.value) {
-            if (aniLibertySearchState.value is ListSearchState.Success) {
-                (aniLibertySearchState.value as ListSearchState.Success).items
-            } else {
-                emptyList()
-            }
-        }
-
-        val aniLibertySearchCarouselName = stringResource(R.string.AniLibria)
-
-        val mangaDexSearchState =
-            searchViewModel.mangaDexSearchFlow.collectAsStateWithLifecycle(initialValue = ListSearchState.Loading)
-
-        val mangaDexSearch = remember(mangaDexSearchState.value) {
-            if (mangaDexSearchState.value is ListSearchState.Success) {
-                (mangaDexSearchState.value as ListSearchState.Success).items
-            } else {
-                emptyList()
-            }
-        }
-
-        val mangaDexSearchCarouselName = stringResource(R.string.MangaDex)
-
-        val musicSearchState =
-            searchViewModel.musicBrainzSearchFlow.collectAsStateWithLifecycle(initialValue = ListSearchState.Loading)
-
-        val musicSearch = remember(musicSearchState.value) {
-            if ((musicSearchState.value is ListSearchState.Success)) {
-                (musicSearchState.value as ListSearchState.Success).items
-            } else {
-                emptyList()
-            }
-        }
-
-        LaunchedEffect(musicSearchState.value) {
-            Log.e("SDADAS", "${musicSearchState.value}")
-        }
-
-        val musicSearchCarouselName = stringResource(R.string.MusicBrainz)
-
-        val isGlobalLoading = searchState.text.trim().length >= 3 && (
-            localBDSearchState.value is ListSearchState.Loading ||
-            aniLibertySearchState.value is ListSearchState.Loading ||
-            mangaDexSearchState.value is ListSearchState.Loading ||
-            musicSearchState.value is ListSearchState.Loading
-        )
-
-        val order = remember(
-            localBDSearch,
-            aniLibertySearch,
-            musicSearch,
-            mangaDexSearch
-        ) {
-            listOf(
-                Pair(localBDSearch, localBDSearchCarouselName),
-                Pair(aniLibertySearch, aniLibertySearchCarouselName),
-                Pair(musicSearch, musicSearchCarouselName),
-                Pair(mangaDexSearch, mangaDexSearchCarouselName)
-            ).sortedByDescending { it.first.size }
-        }
+        val sections by searchViewModel.searchSections.collectAsStateWithLifecycle(initialValue = emptyList())
+        val isIdle = sections.all { it.isIdle }
 
         var offers by remember { mutableStateOf(emptyList<RecentQueriesEntity>()) }
 
-        LaunchedEffect(localBDSearch, aniLibertySearch, musicSearch, mangaDexSearch) {
+        LaunchedEffect(sections) {
             val query = searchState.text.toString()
-            val rawList = localBDSearch + aniLibertySearch + musicSearch + mangaDexSearch
+            val names = sections.flatMap { section -> section.cards.map { it.name } }.distinct()
 
             val res = withContext(Dispatchers.IO) {
                 searchInList(
-                    rawList.map { it.name },
+                    names,
                     query,
                     0
                 ).mapIndexed { index, string ->
@@ -450,23 +376,10 @@ fun GlobalSearch(
                         }
                     }
                 } else {
-                    if (isGlobalLoading) {
-                        item("loading") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(250.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                ShapesLoadingIndicator()
-                            }
-                        }
-                    } else if (localBDSearch.isEmpty() && aniLibertySearch.isEmpty() && mangaDexSearch.isEmpty() && musicSearch.isEmpty()) {
+                    if (isIdle || sections.all { it.cards.isEmpty() && !it.isLoading }) {
                         item("noResults") {
                             Text(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center,
                                 text = stringResource(R.string.NoResults),
                                 style = MaterialTheme.typography.titleLarge,
@@ -475,23 +388,24 @@ fun GlobalSearch(
                         }
                     } else {
                         items(
-                            count = order.size
-                        ) { index ->
-                            val item = order[index]
-                            if (item.first.isNotEmpty()) {
-                                SearchSelection(
-                                    name = item.second,
-                                    cards = item.first,
-                                    onClick = onCardClick,
-                                    isLoading = false
-                                )
+                            // раздел, в котором ничего не нашлось, не показываем
+                            items = sections.filter { it.cards.isNotEmpty() || it.isLoading },
+                            key = { it.titleId },
+                            contentType = { "section" }
+                        ) { section ->
+                            SearchSelection(
+                                name = stringResource(section.titleId),
+                                cards = section.cards,
+                                onClick = onCardClick,
+                                getCardActions = getCardActions,
+                                isLoading = section.isLoading && section.cards.isEmpty()
+                            )
 
-                                Spacer(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(MaterialTheme.spacing.extraLarge)
-                                )
-                            }
+                            Spacer(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(MaterialTheme.spacing.extraLarge)
+                            )
                         }
                     }
                 }
@@ -560,8 +474,9 @@ private fun Query(
 @Composable
 private fun SearchSelection(
     name: String,
-    cards: List<ObjectEntity>,
+    cards: List<ObjectData.Card>,
     onClick: (ObjectData.Card) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction>,
     isLoading: Boolean,
 ) {
     val density = LocalDensity.current
@@ -574,11 +489,6 @@ private fun SearchSelection(
 
     val cardWidth =
         (MaterialTheme.windowInfo.widthDp - MaterialTheme.spacing.screenHorizontal * 2 - rightInset - leftInset - MaterialTheme.spacing.extraLarge)
-
-    val cards = remember(cards) {
-        cards.map { it.copy(isUserCreated = false) }.map { it.info.injectLocalObjectEntityData(it) }
-            .filterIsInstance<ObjectData.Card>()
-    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -649,7 +559,8 @@ private fun SearchSelection(
                     cardAspectRatio = 0f,
                     onEditCard = {},
                     onClickCard = onClick,
-                    onDeleteCard = {}
+                    onDeleteCard = {},
+                    getCardActions = getCardActions
                 )
             } else {
                 Box(

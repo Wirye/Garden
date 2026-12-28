@@ -1,6 +1,5 @@
 package com.example.garden.ui.screens
 
-import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -107,6 +106,7 @@ import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PlayListType
+import com.example.garden.musicplayer.parseArtistRef
 import com.example.garden.ui.components.AppAsyncImage
 import com.example.garden.ui.components.AsyncImageWithAddPlaceholder
 import com.example.garden.ui.components.CardChoice
@@ -117,14 +117,17 @@ import com.example.garden.ui.components.DropDownMenuWithBlur
 import com.example.garden.ui.components.EpisodeDraft
 import com.example.garden.ui.components.GenreEditor
 import com.example.garden.ui.components.GenreEditorGenresType
+import com.example.garden.ui.components.MusicBrainzCardsSearch
 import com.example.garden.ui.components.PopupMenuItem
 import com.example.garden.ui.components.SelectableDropDownMenuWithBlur
 import com.example.garden.ui.components.ShapesLoadingIndicator
 import com.example.garden.ui.components.SmartFilePicker
+import com.example.garden.ui.components.YouTubeLinkField
 import com.example.garden.ui.components.icons.AddIco
 import com.example.garden.ui.components.icons.ChevronForward
 import com.example.garden.ui.components.icons.EditIco
 import com.example.garden.ui.components.icons.LinkIco
+import com.example.garden.ui.components.icons.LinkOffIco
 import com.example.garden.ui.components.icons.MoreVertIco
 import com.example.garden.ui.components.icons.PauseIco
 import com.example.garden.ui.components.icons.PlayArrowFilledIco
@@ -149,10 +152,12 @@ import com.example.garden.ui.utils.toObjectData
 import com.example.garden.utils.extractTrackBanner
 import com.example.garden.utils.extractTrackLyrics
 import com.example.garden.utils.getArtistType
+import com.example.garden.utils.getElementType
 import com.example.garden.utils.getMediaDuration
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.toObjectEntity
+import com.example.garden.utils.youTubeVideoId
 import com.example.garden.viewmodel.CreateCardViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.ListSearchState
@@ -199,6 +204,8 @@ fun CreateCardPage(
             layer.playlistType = updated.playlistType
             layer.artistType = updated.artistType
             layer.anilibriaCardId = updated.anilibriaCardId
+            layer.mangadexCardId = updated.mangadexCardId
+            layer.musicBrainzCardId = updated.musicBrainzCardId
             layer.lyrics = updated.lyrics
         }
     }
@@ -245,7 +252,8 @@ fun CreateCardPage(
         playing = false
         val mediaUri: String? = when (currentSong) {
             is LinkData.Device -> currentSong.path.takeIf { it.isNotBlank() }
-            is LinkData.Url -> currentSong.url.takeIf { it.isNotBlank() }
+            // поток с YouTube умеет только сам плеер
+            is LinkData.Url -> currentSong.url.takeIf { it.isNotBlank() && it.youTubeVideoId() == null }
             else -> null
         }
 
@@ -367,7 +375,7 @@ fun CreateCardPage(
 
         val nameState = rememberTextFieldState(initialText = stateViewModel.state.name)
         val authorState =
-            rememberTextFieldState(initialText = stateViewModel.state.authorsList.joinToString(", "))
+            rememberTextFieldState(initialText = stateViewModel.authorsText)
         val descriptionState =
             rememberTextFieldState(initialText = stateViewModel.state.description)
 
@@ -386,12 +394,7 @@ fun CreateCardPage(
             snapshotFlow {
                 authorState.text.toString()
             }.distinctUntilChanged()
-                .collect {
-                    val text = it.replace(";", ",")
-                    stateViewModel.update {
-                        copy(authorsList = text.split(",").map { text -> text.trim() })
-                    }
-                }
+                .collect { stateViewModel.updateAuthors(it) }
         }
 
         LaunchedEffect(descriptionState) {
@@ -399,7 +402,9 @@ fun CreateCardPage(
                 descriptionState.text.toString()
             }.distinctUntilChanged()
                 .collect { text ->
-                    layer.description = text
+                    stateViewModel.update {
+                        copy(description = text)
+                    }
                 }
         }
 
@@ -480,12 +485,14 @@ fun CreateCardPage(
                             ?: stateViewModel.state.image,
                         authorsList = author,
                         description = description,
-                        genreList = obj.genre,
+                        genreList = obj.genre.ifEmpty { stateViewModel.state.genreList },
+                        // ссылка из MusicBrainz не заменяет то, что уже выбрал пользователь
+                        song = stateViewModel.state.song ?: (obj as? ObjectData.Card.Music)?.song
                     )
                 }
 
                 nameState.setTextAndPlaceCursorAtEnd(name)
-                authorState.setTextAndPlaceCursorAtEnd(author.joinToString(", "))
+                authorState.setTextAndPlaceCursorAtEnd(stateViewModel.authorsText)
                 descriptionState.setTextAndPlaceCursorAtEnd(description)
             }
         }
@@ -534,6 +541,25 @@ fun CreateCardPage(
                         stateViewModel.update {
                             copy(
                                 mangadexCardId = it.mangadexCardId
+                            )
+                        }
+
+                        stateViewModel.tempLinkingObject = it
+
+                        isEditFieldsWithLinkingObjectIsExpanded = true
+                    },
+                    onDismiss = { isLinkCardChoiceExpanded = false }
+                )
+
+                ElementType.MusicCard, ElementType.AlbumCard, ElementType.ArtistCard -> MusicBrainzCardsSearch(
+                    elementType = stateViewModel.state.cardType,
+                    initCard = stateViewModel.tempLinkingObject
+                        ?.takeIf { it.getElementType() == stateViewModel.state.cardType },
+                    searchViewModel = searchViewModel,
+                    onSave = {
+                        stateViewModel.update {
+                            copy(
+                                musicBrainzCardId = it.externalId
                             )
                         }
 
@@ -786,7 +812,7 @@ fun CreateCardPage(
                                 ) {
                                     if (stateViewModel.state.authorsList.isNotEmpty()) {
                                         val cursor = authorState.selection.start
-                                        val authors = stateViewModel.state.authorsList
+                                        val authors = stateViewModel.state.authorsList.map { parseArtistRef(it).name }
 
                                         var currentCursor = authors[0].length + 1
                                         var currentAuthor = authors[0]
@@ -820,11 +846,7 @@ fun CreateCardPage(
                                                 }
                                             )
                                         }
-                                        authorState.setTextAndPlaceCursorAtEnd(
-                                            stateViewModel.state.authorsList.joinToString(
-                                                ", "
-                                            )
-                                        )
+                                        authorState.setTextAndPlaceCursorAtEnd(stateViewModel.authorsText)
                                     }
                                 )
                             }
@@ -1255,7 +1277,7 @@ fun CreateCardPage(
                                     }
 
                                     AnimatedVisibility(
-                                        visible = isSelected.value,
+                                        visible = isSelected.value && stateViewModel.state.song.youTubeVideoId() == null,
                                         enter = fadeIn(tween(300)) + expandHorizontally(
                                             tween(
                                                 300
@@ -1645,6 +1667,30 @@ fun CreateCardPage(
                     ElementType.Carousel -> {}
                 }
             }
+
+            if (stateViewModel.state.cardType == ElementType.MusicCard) {
+                item("youTubeLinks") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(minInputWidth, maxInputWidth)
+                    ) {
+                        YouTubeLinkField(
+                            label = stringResource(R.string.youTubeTrackLink),
+                            link = stateViewModel.state.song,
+                            modifier = Modifier.fillMaxWidth(),
+                            onLinkChange = { stateViewModel.update { copy(song = it) } }
+                        )
+
+                        YouTubeLinkField(
+                            label = stringResource(R.string.youTubeVideoLink),
+                            link = stateViewModel.state.horizontalVideo,
+                            modifier = Modifier.fillMaxWidth(),
+                            onLinkChange = { stateViewModel.update { copy(horizontalVideo = it) } }
+                        )
+                    }
+                }
+            }
         }
 
         Box(
@@ -1695,7 +1741,10 @@ fun CreateCardPage(
                     if (stateViewModel.state.cardType !in listOf(
                             ElementType.PlaylistCard,
                             ElementType.Carousel
-                        )
+                        ) &&
+                        // в MusicBrainz есть только музыканты
+                        (stateViewModel.state.cardType != ElementType.ArtistCard ||
+                                (stateViewModel.state.artistType ?: ArtistType.Music) == ArtistType.Music)
                     ) {
                         PopupMenuItem(
                             text = stringResource(R.string.link),
@@ -1715,6 +1764,24 @@ fun CreateCardPage(
                                 )
                             }
                         )
+
+                        if (stateViewModel.isLinked) {
+                            PopupMenuItem(
+                                text = stringResource(R.string.unlink),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                    isExtraButtonsMenuOpened.value = false
+                                    stateViewModel.unlink()
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = LinkOffIco,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                    )
+                                }
+                            )
+                        }
 
                         if (stateViewModel.state.cardType in listOf(
                                 ElementType.AnimeCard, ElementType.MangaCard

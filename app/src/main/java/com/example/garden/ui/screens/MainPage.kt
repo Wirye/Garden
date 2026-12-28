@@ -61,6 +61,7 @@ import com.example.garden.R
 import com.example.garden.database.ObjectWithChilds2
 import com.example.garden.database.entities.ArtistType
 import com.example.garden.database.entities.CarouselType
+import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.EntitySourceType
 import com.example.garden.database.entities.ImageData
@@ -68,6 +69,7 @@ import com.example.garden.database.entities.LayoutType
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PlayListType
 import com.example.garden.ui.components.AppAsyncImage
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CarouselFactory
 import com.example.garden.ui.components.DropDownMenuWithBlur
 import com.example.garden.ui.components.FullScreenBlobs
@@ -117,7 +119,9 @@ fun MainPage(
     deleteCard: (String) -> Unit,
     deleteCarousel: (String) -> Unit,
     openSavedPage: () -> Unit,
-    onClickCard: (ObjectData) -> Unit
+    onClickCard: (ObjectData) -> Unit,
+    onWatchAll: (ObjectData.Carousel) -> Unit,
+    getCardActions: (ObjectData.Card, CollectionType) -> List<CardExtraAction>
 ) {
     var visibleCardPos by rememberSaveable(layer.id) {
         mutableIntStateOf(layer.firstElementPosition)
@@ -314,7 +318,7 @@ fun MainPage(
                                     },
                                     onEditCarouselSettings = { openEditCarouselPage(item.parent) },
                                     onClickCard = onClickCard,
-                                    onWatchAllClick = {},
+                                    onWatchAllClick = { onWatchAll(item.parent) },
                                     onEditCard = {
                                         val parentId = item.parent.id
                                         if (it.id.isLocalId() && parentId.isLocalId()) {
@@ -322,7 +326,10 @@ fun MainPage(
                                         }
                                     },
                                     onDeleteCard = deleteCard,
-                                    onDeleteCarousel = deleteCarousel
+                                    onDeleteCarousel = deleteCarousel,
+                                    getCardActions = {
+                                        getCardActions(it, item.parent.carouselCollectionType)
+                                    }
                                 )
                             } else if (carouselState is CarouselState.Error) {
                                 Box(
@@ -509,7 +516,8 @@ private fun Carousel(
     onWatchAllClick: (() -> Unit)? = null,
     onEditCard: (ObjectData.Card) -> Unit,
     onDeleteCard: (String) -> Unit,
-    onDeleteCarousel: (String) -> Unit
+    onDeleteCarousel: (String) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction> = { emptyList() }
 ) {
     val haptic = LocalHapticFeedback.current
 
@@ -773,7 +781,8 @@ private fun Carousel(
                     marginBetweenElements = margin,
                     onEditCard = onEditCard,
                     onClickCard = onClickCard,
-                    onDeleteCard = onDeleteCard
+                    onDeleteCard = onDeleteCard,
+                    getCardActions = getCardActions
                 )
             } else {
                 Box(

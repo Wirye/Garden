@@ -22,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -45,52 +44,51 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
 import com.example.garden.R
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
-import com.example.garden.database.entities.ObjectEntity
+import com.example.garden.repository.queue.QueueEntry
 import com.example.garden.musicplayer.artistNames
 import com.example.garden.ui.components.icons.DragHandleIco
 import com.example.garden.utils.rememberMediaDuration
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
-/** Строка очереди. key - id ObjectEntity (стабильный ключ нужен библиотеке перестановки). */
-@Immutable
-class QueueItem(val key: Long, val card: ObjectData.Card.Music)
-
-/** Для Paging: берём только записи, у которых info - Card.Music. */
-fun ObjectEntity.toQueueItemOrNull(): QueueItem? {
-    val card = (info as? ObjectData.Card.Music)
-        ?.injectLocalObjectEntityData(this) as? ObjectData.Card.Music
-        ?: return null
-    return QueueItem(id, card)
-}
-
-/**
- * Состояние очереди. Живёт в MusicPlayerViewModel. Сейчас пустое.
- * Этап 11: коллектор Paging кладёт элементы в [items] (на главном потоке) и выставляет колбэки.
- */
+/** Состояние очереди. Живёт в MusicPlayerViewModel, строки приходят из БД порциями через Paging. */
 @Stable
-class PlayerQueueState {
-    val items: SnapshotStateList<QueueItem> = mutableStateListOf()
+class PlayerQueueState(val pagingFlow: Flow<PagingData<QueueEntry>>) {
+    /** То, что уже загружено. Отдельный список нужен, чтобы перетаскивание не ждало БД. */
+    val items: SnapshotStateList<QueueEntry> = mutableStateListOf()
 
     /** Ключ играющего трека (подсвечивается в списке). */
     var currentKey by mutableStateOf<Long?>(null)
 
-    /** Отпустили перетаскиваемую карточку: здесь будет транзакция в Room. */
+    /** Карточку сейчас тащат: список из БД не должен перебивать порядок под пальцем */
+    var isDragging by mutableStateOf(false)
+
+    /** Отпустили перетаскиваемую карточку */
     var onMoveFinished: (from: Int, to: Int) -> Unit = { _, _ -> }
 
-    /** Долистали почти до конца: здесь будет подгрузка следующих 20. */
+    /** Долистали до конца очереди: нужна следующая порция рекомендаций */
     var onReachedEnd: () -> Unit = {}
 
-    var onItemClick: (QueueItem) -> Unit = {}
+    var onItemClick: (QueueEntry) -> Unit = {}
 
     /** Перестановка во время перетаскивания (только в UI-списке). */
     fun move(from: Int, to: Int) {
         if (from in items.indices && to in items.indices) items.add(to, items.removeAt(from))
+    }
+
+    fun sync(loaded: List<QueueEntry>) {
+        if (isDragging || items.toList() == loaded) return
+        items.clear()
+        items.addAll(loaded)
     }
 }
 
@@ -117,14 +115,32 @@ fun QueuePanelContent(
         haptic.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
     }
 
-    // Почти конец списка (или список вырос, а мы всё ещё у конца): просим следующую порцию.
+    val pagingItems = queue.pagingFlow.collectAsLazyPagingItems()
+    val loaded = pagingItems.itemSnapshotList.items
+    LaunchedEffect(loaded) { queue.sync(loaded) }
+
+    // Открыли шторку: сразу показываем играющий трек, а не начало очереди
+    var scrolledToCurrent by remember { mutableStateOf(false) }
+    LaunchedEffect(items.size) {
+        if (scrolledToCurrent) return@LaunchedEffect
+        val index = items.indexOfFirst { it.id == queue.currentKey }
+        if (index >= 0) {
+            listState.scrollToItem(index)
+            scrolledToCurrent = true
+        }
+    }
+
+    // Почти конец списка: сначала подгружаем то, что уже есть в БД, а когда кончилось и оно, просим рекомендации
     LaunchedEffect(listState, queue) {
         snapshotFlow {
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
             val near = queue.items.isNotEmpty() && last >= info.totalItemsCount - 4
-            near to info.totalItemsCount
-        }.distinctUntilChanged().filter { it.first }.collect { queue.onReachedEnd() }
+            Triple(near, info.totalItemsCount, pagingItems.loadState.append)
+        }.distinctUntilChanged().filter { it.first }.collect { (_, _, append) ->
+            if (pagingItems.itemCount > 0) pagingItems[pagingItems.itemCount - 1]
+            if (append is LoadState.NotLoading && append.endOfPaginationReached) queue.onReachedEnd()
+        }
     }
 
     LazyColumn(
@@ -158,13 +174,13 @@ fun QueuePanelContent(
                 )
             }
         } else {
-            items(items, key = { it.key }) { item ->
-                ReorderableItem(reorderState, key = item.key) { isDragging ->
+            items(items, key = { it.id }) { item ->
+                ReorderableItem(reorderState, key = item.id) { isDragging ->
                     var startIndex by remember { mutableIntStateOf(-1) }
                     QueueRow(
                         card = item.card,
-                        knownDurationMs = null,
-                        highlighted = item.key == queue.currentKey,
+                        knownDurationMs = item.card.durationMs?.takeIf { it > 0L },
+                        highlighted = item.id == queue.currentKey,
                         dragging = isDragging,
                         colors = colors,
                         onClick = { queue.onItemClick(item) },
@@ -173,13 +189,18 @@ fun QueuePanelContent(
                                 colors = colors,
                                 handle = Modifier.draggableHandle(
                                     onDragStarted = {
-                                        startIndex = items.indexOfFirst { it.key == item.key }
+                                        startIndex = items.indexOfFirst { it.id == item.id }
+                                        queue.isDragging = true
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     },
                                     onDragStopped = {
-                                        val end = items.indexOfFirst { it.key == item.key }
+                                        val end = items.indexOfFirst { it.id == item.id }
+                                        queue.isDragging = false
                                         if (startIndex >= 0 && end >= 0 && end != startIndex) {
+                                            // новый порядок придёт из БД
                                             queue.onMoveFinished(startIndex, end)
+                                        } else {
+                                            queue.sync(pagingItems.itemSnapshotList.items)
                                         }
                                     }
                                 )

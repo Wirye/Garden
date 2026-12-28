@@ -54,16 +54,20 @@ import com.example.garden.utils.getValidLayerId
 import com.example.garden.viewmodel.AuthViewModel
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MainViewModel
+import com.example.garden.viewmodel.MusicPagesViewModel
 import com.example.garden.viewmodel.MusicPlayerViewModel
+import com.example.garden.viewmodel.MusicSettingsViewModel
 import com.example.garden.viewmodel.ObjectLinksViewModel
 import com.example.garden.viewmodel.RecentQueriesViewModel
 import com.example.garden.viewmodel.ResultSenderViewModel
 import com.example.garden.viewmodel.SearchViewModel
+import com.example.garden.viewmodel.WatchAllSource
 import com.example.garden.viewmodel.utils.customViewModelFactory
 import com.github.wirye.anilibriakt.AniLibriaClient
 import com.github.wirye.lrclibkt.LrclibClient
 import com.github.wirye.mangaDexKt.MangaDexClient
 import com.github.wirye.musicBrainzkt.MusicBrainzClient
+import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
 
 sealed class Layer(
@@ -200,6 +204,27 @@ sealed class Layer(
     ) : Layer()
 
     @Parcelize
+    data class ArtistPage(
+        val card: ObjectData.Card.Artist
+    ) : Layer()
+
+    @Parcelize
+    data class AlbumPage(
+        val card: ObjectData.Card.Album
+    ) : Layer()
+
+    @Parcelize
+    data class PlaylistPage(
+        val card: ObjectData.Card.Playlist
+    ) : Layer()
+
+    @Parcelize
+    data class WatchAll(
+        val title: String,
+        val source: WatchAllSource
+    ) : Layer()
+
+    @Parcelize
     data class LyricsEditor(
         val resultKey: String,
         val lyrics: String? = null,
@@ -279,26 +304,18 @@ val LrclibClient: LrclibClient =
 val MangaDexClient: MangaDexClient =
     MangaDexClient(UserAgent)
 
-val MANGA_LANGUAGES: List<String> = listOf("ru", "en")
-
 class MainActivity : ComponentActivity() {
-    private val db by lazy {
-        AppDatabase.getDatabase(applicationContext)
-    }
+    private val app by lazy { application as App }
 
-    private val repository by lazy {
-        ObjectRepositoryImpl(db, db.objectDataDao())
-    }
+    private val db by lazy { app.database }
+
+    private val repository by lazy { app.objectRepository }
 
     private val recentQueriesRepository by lazy {
         RecentQueriesRepositoryImpl(db.resentQueriesDao())
     }
 
-    private val authManager by lazy {
-        AuthManager(
-            context = applicationContext
-        )
-    }
+    private val authManager by lazy { app.authManager }
 
     private val authRepository by lazy {
         AuthRepositoryImpl(authManager = authManager)
@@ -319,7 +336,11 @@ class MainActivity : ComponentActivity() {
                 return MainViewModel(
                     repository = repository,
                     uiRepository = uiRepository,
-                    objectLinksRepository = objectLinksRepository
+                    objectLinksRepository = objectLinksRepository,
+                    matchingRepository = app.matchingRepository,
+                    historyRepository = app.historyRepository,
+                    webObjectsUpdater = app.webObjectsUpdater,
+                    applicationScope = app.applicationScope
                 ) as T
             }
         }
@@ -346,7 +367,8 @@ class MainActivity : ComponentActivity() {
     private val searchViewModel: SearchViewModel by lazy {
         SearchViewModel(
             objectRepository = repository,
-            artistsRepository = artistRepository
+            artistsRepository = artistRepository,
+            musicWebRepository = app.musicWebRepository
         )
     }
 
@@ -362,6 +384,28 @@ class MainActivity : ComponentActivity() {
 
     private val musicPlayerViewModel: MusicPlayerViewModel by viewModels()
 
+    private val musicPagesViewModel: MusicPagesViewModel by viewModels {
+        customViewModelFactory {
+            MusicPagesViewModel(
+                objectRepository = repository,
+                webObjectsRepository = webObjectsRepository,
+                musicWebRepository = app.musicWebRepository,
+                matchingRepository = app.matchingRepository
+            )
+        }
+    }
+
+    private val musicSettingsViewModel: MusicSettingsViewModel by viewModels {
+        customViewModelFactory {
+            MusicSettingsViewModel(
+                settingsManager = app.settingsManager,
+                authManager = authManager,
+                streamRepository = app.streamRepository,
+                messages = app.messages
+            )
+        }
+    }
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -373,6 +417,10 @@ class MainActivity : ComponentActivity() {
         )
 
         viewModel.insertSavedCarousel()
+        // при повороте экрана списки заново не собираем
+        if (savedInstanceState == null) {
+            app.applicationScope.launch { app.webObjectsUpdater.updateAll() }
+        }
         /**/
 
         enableEdgeToEdge(
@@ -403,7 +451,10 @@ class MainActivity : ComponentActivity() {
                             recentQueriesViewModel = recentQueriesViewModel,
                             searchViewModel = searchViewModel,
                             objectLinksViewModel = objectLinksViewModel,
-                            authManager = authManager
+                            musicPagesViewModel = musicPagesViewModel,
+                            musicSettingsViewModel = musicSettingsViewModel,
+                            authManager = authManager,
+                            messages = app.messages
                         )
                     }
                 }

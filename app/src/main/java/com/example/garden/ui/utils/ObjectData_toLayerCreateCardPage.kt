@@ -21,7 +21,11 @@ fun ObjectData.Card.toLayerCreateCardPage(parentId: Long, carouselType: Carousel
             is ObjectData.Card.Artist -> ""
             is ObjectData.Card.Album -> ""
         },
-        authorsList = if (this !is ObjectData.Card.Music) listOf(this.author) else this.authors,
+        authorsList = when (this) {
+            is ObjectData.Card.Music -> authors
+            is ObjectData.Card.Album -> authors.ifEmpty { listOf(author) }
+            else -> listOf(this.author)
+        },
         image = this.image,
         cardType = when(this) {
             is ObjectData.Card.Anime -> ElementType.AnimeCard
@@ -31,10 +35,15 @@ fun ObjectData.Card.toLayerCreateCardPage(parentId: Long, carouselType: Carousel
             is ObjectData.Card.Album -> ElementType.AlbumCard
             is ObjectData.Card.Artist -> ElementType.ArtistCard
         },
+        artistType = (this as? ObjectData.Card.Artist)?.artistType,
         genreList = this.genre,
         episodesList = if (this is ObjectData.Card.Anime) episodesList else emptyList(),
         chaptersList = if (this is ObjectData.Card.Manga) chaptersList else emptyList(),
-        cardsList = if (this is ObjectData.Card.Playlist) cardsList else emptyList(),
+        cardsList = when (this) {
+            is ObjectData.Card.Playlist -> cardsList
+            is ObjectData.Card.Album -> songs
+            else -> emptyList()
+        },
         song = if (this is ObjectData.Card.Music) song else null,
         horizontalVideo = if (this is ObjectData.Card.Music) horizontalVideo else null,
         playlistType = if (this is ObjectData.Card.Playlist) playListType else PlayListType.Music,

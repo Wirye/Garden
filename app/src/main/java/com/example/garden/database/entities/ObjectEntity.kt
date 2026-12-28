@@ -12,7 +12,10 @@ import androidx.room.PrimaryKey
 import com.example.garden.R
 import com.example.garden.ui.components.icons.AccountIco
 import com.example.garden.ui.components.icons.CloseIco
+import com.example.garden.ui.components.icons.FavouriteIco
+import com.example.garden.ui.components.icons.HistoryIco
 import com.example.garden.ui.components.icons.InfoIco
+import com.example.garden.ui.components.icons.SpeedIco
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
@@ -21,26 +24,26 @@ import kotlinx.serialization.Serializable
 interface CollectionTypeInterface : Parcelable {
     val displayNameId: Int
     val displayIco: ImageData
-    val overrideEnabled: Boolean
+    val overrideEnabled: Boolean get() = false
     val isAddCardEnable: Boolean
     val forCarouselType: List<CarouselType>?
-    val overrideNameId: Int
-    val overrideChildsCornerRadius: SizeType
-    val overrideChildsShowName: Boolean
-    val overrideChildsNamePosition: Int
-    val overrideChildsShowAlreadyWatchedLine: Boolean
-    val overrideLayoutType: LayoutType
-    val overrideObjectsInOneLine: Int?
-    val overrideMaxLines: Int?
-    val overrideDovodchik: Boolean
-    val overrideShowDovodchikDots: Boolean
-    val overrideAdaptiveGridSize: Boolean
-    val overrideMaxObjectsInOneLineForAdaptiveSize: Int?
-    val overrideMaxLinesForAdaptiveSize: Int?
-    val overrideChildsSize: CardSize
-    val overrideChildsShowAuthor: Boolean
-    val overrideShowIco: Boolean
-    val overrideIco: ImageData?
+    val overrideNameId: Int get() = R.string.spacer
+    val overrideChildsCornerRadius: SizeType get() = SizeType.ESMALL
+    val overrideChildsShowName: Boolean get() = false
+    val overrideChildsNamePosition: Int get() = 0
+    val overrideChildsShowAlreadyWatchedLine: Boolean get() = true
+    val overrideLayoutType: LayoutType get() = LayoutType.DEFAULT
+    val overrideObjectsInOneLine: Int? get() = null
+    val overrideMaxLines: Int? get() = null
+    val overrideDovodchik: Boolean get() = false
+    val overrideShowDovodchikDots: Boolean get() = false
+    val overrideAdaptiveGridSize: Boolean get() = false
+    val overrideMaxObjectsInOneLineForAdaptiveSize: Int? get() = null
+    val overrideMaxLinesForAdaptiveSize: Int? get() = null
+    val overrideChildsSize: CardSize get() = CardSize.MEDIUM
+    val overrideChildsShowAuthor: Boolean get() = false
+    val overrideShowIco: Boolean get() = false
+    val overrideIco: ImageData? get() = null
 }
 
 @Parcelize
@@ -70,6 +73,91 @@ enum class CollectionType : CollectionTypeInterface {
         override val overrideShowIco: Boolean = false
         override val overrideIco: ImageData? = null
     },
+
+    // Системные: содержимое собирает WebObjectsUpdater, вручную карточки не добавляются
+    Latest {
+        override val displayNameId: Int = R.string.collectionLatest
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.HISTORY_ICO)
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = null
+        override val overrideNameId: Int = R.string.collectionLatest
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = true
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+    Favourites {
+        override val displayNameId: Int = R.string.collectionFavourites
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.FAVOURITE_ICO)
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = null
+        override val overrideNameId: Int = R.string.collectionFavourites
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = true
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+    SpeedDial {
+        override val displayNameId: Int = R.string.collectionSpeedDial
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.SPEED_ICO)
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = null
+        override val overrideNameId: Int = R.string.collectionSpeedDial
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = false
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+        override val overrideLayoutType: LayoutType = LayoutType.CAROUSEL_FROM_GRID
+        override val overrideObjectsInOneLine: Int = 3
+        override val overrideMaxLines: Int = 3
+        override val overrideDovodchik: Boolean = true
+        override val overrideShowDovodchikDots: Boolean = true
+    },
+    ArtistsForYou {
+        override val displayNameId: Int = R.string.collectionArtistsForYou
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.ACCOUNT_ICO)
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = listOf(
+            CarouselType.Artist,
+            CarouselType.ArtistNAlbum,
+            CarouselType.ArtistNMusic,
+            CarouselType.ArtistNMusicNAlbum
+        )
+        override val overrideNameId: Int = R.string.collectionArtistsForYou
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = false
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+
+    // Служебные: в выборе пресета их нет
+    Queue {
+        override val displayNameId: Int = R.string.spacer
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.INFO_ICO)
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType> = emptyList()
+    },
+    BlacklistLatest {
+        override val displayNameId: Int = R.string.spacer
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.INFO_ICO)
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType> = emptyList()
+    },
+    BlacklistSpeedDial {
+        override val displayNameId: Int = R.string.spacer
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.INFO_ICO)
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType> = emptyList()
+    };
+
+    companion object {
+        /** Списки, которые показываются в каруселях */
+        val system: List<CollectionType> = listOf(Latest, Favourites, SpeedDial, ArtistsForYou)
+    }
 }
 
 @Parcelize
@@ -701,13 +789,16 @@ enum class CardSize : Parcelable {
 @Parcelize
 @Serializable
 enum class SavedIcons : Parcelable {
-    CLOSE_ICO, INFO_ICO, ACCOUNT_ICO;
+    CLOSE_ICO, INFO_ICO, ACCOUNT_ICO, FAVOURITE_ICO, HISTORY_ICO, SPEED_ICO;
 
     val imageVector: ImageVector
         get() = when (this) {
             CLOSE_ICO -> CloseIco
             INFO_ICO -> InfoIco
             ACCOUNT_ICO -> AccountIco
+            FAVOURITE_ICO -> FavouriteIco
+            HISTORY_ICO -> HistoryIco
+            SPEED_ICO -> SpeedIco
         }
 }
 
@@ -787,7 +878,8 @@ enum class EntitySourceType {
     tableName = "objectData",
     indices = [
         Index(value = ["parentId", "position", "link"]),
-        Index(value = ["elementType"])
+        Index(value = ["elementType"]),
+        Index(value = ["externalId"])
     ]
 )
 data class ObjectEntity(
@@ -807,6 +899,13 @@ data class ObjectEntity(
     val isUserCreated: Boolean,
 
     val name: String,
+
+    /** id той же сущности в источнике: MBID, id релиза AniLibria или манги MangaDex */
+    val externalId: String? = null,
+
+    /** id, про которые пользователь сказал «это не тот» */
+    @ColumnInfo(defaultValue = "[]")
+    val dontMatchExternalIds: List<String> = emptyList(),
 
     val info: ObjectData
 )
@@ -832,6 +931,18 @@ data class ObjectFtsEntity(
             child.link AS link,
             child.isUserCreated AS isUserCreated,
             child.source AS source,
+
+            CASE 
+                WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+                THEN parent.externalId 
+                ELSE child.externalId 
+            END AS externalId,
+
+            CASE 
+                WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+                THEN parent.dontMatchExternalIds 
+                ELSE child.dontMatchExternalIds 
+            END AS dontMatchExternalIds,
             
             CASE 
                 WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
@@ -861,6 +972,8 @@ data class ResolvedObjectEntity(
     val link: LinkData,
     val isUserCreated: Boolean,
     val name: String,
+    val externalId: String? = null,
+    val dontMatchExternalIds: List<String> = emptyList(),
     val info: ObjectData
 )
 
@@ -1041,6 +1154,9 @@ sealed interface ObjectData {
         val image: ImageData
         val genre: List<GridGenreItem>
 
+        /** Связь с источником. Хранится в колонке externalId, сюда подставляется при чтении. */
+        val externalId: String?
+
         fun copyWithAuthors(authors: List<String>): Card
 
         @Serializable
@@ -1056,6 +1172,7 @@ sealed interface ObjectData {
             override val image: ImageData,
             override val genre: List<GridGenreItem> = emptyList(),
             override val favourite: Boolean = false,
+            override val externalId: String? = null,
             val description: String = "",
             val episodesList: List<EpisodeInfo> = emptyList(), // Local episodes
             val anilibriaCardId: Long? = null,
@@ -1067,7 +1184,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = entity.link,
                     isUserCreated = entity.isUserCreated,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1077,7 +1195,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = LinkData.Self,
                     isUserCreated = false,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1107,6 +1226,7 @@ sealed interface ObjectData {
             override val image: ImageData,
             override val genre: List<GridGenreItem> = emptyList(),
             override val favourite: Boolean = false,
+            override val externalId: String? = null,
             val description: String = "",
             val chaptersList: List<ChapterInfo> = emptyList(),
             val lastTranslation: String? = null,
@@ -1118,7 +1238,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = entity.link,
                     isUserCreated = entity.isUserCreated,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1128,7 +1249,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = LinkData.Self,
                     isUserCreated = false,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1158,11 +1280,15 @@ sealed interface ObjectData {
             override val image: ImageData,
             override val genre: List<GridGenreItem> = emptyList(),
             override val favourite: Boolean = false,
+            override val externalId: String? = null,
             val authors: List<String> = emptyList(),
             val song: LinkData? = null,
             val horizontalVideo: LinkData? = null,
             val musicBrainzCardId: String? = null,
-            val lyrics: String? = null
+            val lyrics: String? = null,
+            val durationMs: Long? = null,
+            /** Ссылку уже искали в MusicBrainz: song == null значит, что её там нет */
+            val isLinkChecked: Boolean = false
         ) : Card, Parcelable {
             override fun injectLocalObjectEntityData(entity: ObjectEntity): ObjectData {
                 return copy(
@@ -1170,7 +1296,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = entity.link,
                     isUserCreated = entity.isUserCreated,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1180,7 +1307,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = LinkData.Self,
                     isUserCreated = false,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1210,6 +1338,7 @@ sealed interface ObjectData {
             override val image: ImageData,
             override val genre: List<GridGenreItem> = emptyList(),
             override val favourite: Boolean = false,
+            override val externalId: String? = null,
             val artistType: ArtistType,
             val musicBrainzCardId: String? = null
         ) : Card, Parcelable {
@@ -1219,7 +1348,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = entity.link,
                     isUserCreated = entity.isUserCreated,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1229,7 +1359,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = LinkData.Self,
                     isUserCreated = false,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1259,10 +1390,14 @@ sealed interface ObjectData {
             override val image: ImageData,
             override val genre: List<GridGenreItem> = emptyList(),
             override val favourite: Boolean = false,
+            override val externalId: String? = null,
             val isSingle: Boolean = false,
             val songs: List<Long> = emptyList(),
             val musicBrainzCardId: String? = null,
-            val authors: List<String> = emptyList()
+            val authors: List<String> = emptyList(),
+            /** "Album", "Single", "EP"... */
+            val albumType: String? = null,
+            val year: Int? = null
         ) : Card, Parcelable {
             override fun injectLocalObjectEntityData(entity: ObjectEntity): ObjectData {
                 return copy(
@@ -1270,7 +1405,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = entity.link,
                     isUserCreated = entity.isUserCreated,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1280,7 +1416,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = LinkData.Self,
                     isUserCreated = false,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1289,7 +1426,7 @@ sealed interface ObjectData {
             }
 
             override fun copyWithAuthors(authors: List<String>): Card {
-                return copy(author = authors.firstOrNull() ?: "")
+                return copy(author = authors.firstOrNull() ?: "", authors = authors)
             }
 
             override fun copyWithFavourite(favourite: Boolean): ObjectData {
@@ -1310,6 +1447,7 @@ sealed interface ObjectData {
             override val image: ImageData,
             override val genre: List<GridGenreItem> = emptyList(),
             override val favourite: Boolean = false,
+            override val externalId: String? = null,
             val playListType: PlayListType,
             val cardsList: List<Long> = emptyList()
         ) : Card, Parcelable {
@@ -1319,7 +1457,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = entity.link,
                     isUserCreated = entity.isUserCreated,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 
@@ -1329,7 +1468,8 @@ sealed interface ObjectData {
                     position = entity.position,
                     link = LinkData.Self,
                     isUserCreated = false,
-                    name = entity.name
+                    name = entity.name,
+                    externalId = entity.externalId
                 )
             }
 

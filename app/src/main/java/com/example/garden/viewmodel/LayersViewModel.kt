@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.example.garden.Layer
+import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 
 class LayersViewModel(
@@ -130,6 +131,11 @@ class LayersViewModel(
         backStack.removeAll { it is Layer.MusicPlayer }
         persistStack()
         musicPlayerLayer = null
+    }
+
+    /** Очередь пережила перезапуск приложения: показываем свёрнутый плеер. */
+    fun restoreMusicPlayer(card: ObjectData.Card.Music) {
+        if (musicPlayerLayer == null) musicPlayerLayer = Layer.MusicPlayer(card)
     }
 
     fun collapseMusicPlayer() {

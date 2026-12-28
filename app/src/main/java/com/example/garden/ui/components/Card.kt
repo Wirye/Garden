@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -32,13 +34,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -79,20 +85,25 @@ fun Card(
     layoutType: LayoutType,
     isSupportEditing: Boolean = true,
     isSupportDeleting: Boolean = true,
+    extraActions: List<CardExtraAction> = emptyList(),
+    isActive: Boolean = true,
     onClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    val contentAlpha = if (isActive) 1f else 0.38f
+    val hasExtraOptions = isSupportEditing || isSupportDeleting || extraActions.isNotEmpty()
 
     var isExtraOptionsExpanded by remember { mutableStateOf(false) }
     if (isExtraOptionsExpanded) {
-        ExtraOptions(
+        CardExtraOptions(
             onDismiss = { isExtraOptionsExpanded = false },
             onCardDelete = onDelete,
             onCardEdit = onEdit,
             isSupportEditing = isSupportEditing,
-            isSupportDeleting = isSupportDeleting
+            isSupportDeleting = isSupportDeleting,
+            extraActions = extraActions
         )
     }
 
@@ -100,13 +111,22 @@ fun Card(
         Box(
             modifier = Modifier
                 .clip(MaterialTheme.shapes.medium)
-                .clickable {
-                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    onClick()
-                }
+                .combinedClickable(
+                    onLongClick = {
+                        if (hasExtraOptions) {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            isExtraOptionsExpanded = true
+                        }
+                    },
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onClick()
+                    }
+                )
         ) {
             Row(
                 modifier = modifier
+                    .alpha(contentAlpha)
                     .height(MaterialTheme.dimens.flatGridItemHeight)
                     .padding(vertical = MaterialTheme.spacing.screenHorizontal / 2)
                     .padding(start = MaterialTheme.spacing.screenHorizontal / 2),
@@ -164,23 +184,28 @@ fun Card(
                     }
                 }
 
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        isExtraOptionsExpanded = !isExtraOptionsExpanded
+                if (hasExtraOptions) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            isExtraOptionsExpanded = !isExtraOptionsExpanded
+                        }
+                    ) {
+                        Icon(
+                            imageVector = MoreVertIco,
+                            modifier = Modifier.size(MaterialTheme.dimens.iconMedium),
+                            tint = MaterialTheme.colorScheme.onBackground,
+                            contentDescription = null
+                        )
                     }
-                ) {
-                    Icon(
-                        imageVector = MoreVertIco,
-                        modifier = Modifier.size(MaterialTheme.dimens.iconMedium),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        contentDescription = null
-                    )
                 }
             }
         }
     } else {
         var isPressed by remember { mutableStateOf(false) }
+        // жест живёт дольше одной версии карточки
+        val currentHasExtraOptions by rememberUpdatedState(hasExtraOptions)
+        val currentOnClick by rememberUpdatedState(onClick)
 
         val scaleTransition by animateFloatAsState(
             if (isPressed) 0.9f else 1f, animationSpec = spring(
@@ -199,16 +224,19 @@ fun Card(
                             isPressed = false
                         },
                         onLongPress = {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            isExtraOptionsExpanded = true
+                            if (currentHasExtraOptions) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                isExtraOptionsExpanded = true
+                            }
                         },
                         onTap = {
                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            onClick()
+                            currentOnClick()
                         }
                     )
                 }
                 .graphicsLayer {
+                    this.alpha = contentAlpha
                     this.scaleX = scaleTransition
                     this.scaleY = scaleTransition
                 }
@@ -310,15 +338,14 @@ fun Card(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ExtraOptions(
+fun CardExtraOptions(
     onDismiss: () -> Unit,
     onCardDelete: () -> Unit,
     onCardEdit: () -> Unit,
     isSupportEditing: Boolean = true,
-    isSupportDeleting: Boolean = true
+    isSupportDeleting: Boolean = true,
+    extraActions: List<CardExtraAction> = emptyList()
 ) {
-    val haptic = LocalHapticFeedback.current
-
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val coroutineScope = rememberCoroutineScope()
 
@@ -337,87 +364,87 @@ private fun ExtraOptions(
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
-            if (isSupportEditing) {
-                Box(
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            onCardEdit()
-                            animateAndDismiss()
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(MaterialTheme.spacing.screenHorizontal),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onCardEdit()
-                                animateAndDismiss()
-                            }
-                        ) {
-                            Icon(
-                                imageVector = EditIco,
-                                modifier = Modifier.size(MaterialTheme.dimens.iconLarge),
-                                contentDescription = null
-                            )
-                        }
-
-                        Text(
-                            modifier = Modifier.weight(1f, fill = false),
-                            text = stringResource(R.string.edit),
-                            style = MaterialTheme.typography.titleMedium,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            extraActions.forEach { action ->
+                ExtraOption(
+                    text = stringResource(action.titleId),
+                    icon = action.icon,
+                    onClick = {
+                        action.onClick()
+                        animateAndDismiss()
                     }
-                }
+                )
+            }
+
+            if (isSupportEditing) {
+                ExtraOption(
+                    text = stringResource(R.string.edit),
+                    icon = EditIco,
+                    onClick = {
+                        onCardEdit()
+                        animateAndDismiss()
+                    }
+                )
             }
 
             if (isSupportDeleting) {
-                Box(
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.medium)
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            onCardDelete()
-                            animateAndDismiss()
-                        }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(MaterialTheme.spacing.screenHorizontal),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onCardDelete()
-                                animateAndDismiss()
-                            }
-                        ) {
-                            Icon(
-                                imageVector = DeleteIco,
-                                modifier = Modifier.size(MaterialTheme.dimens.iconLarge),
-                                tint = LocalCustomColors.current.closeButton,
-                                contentDescription = null
-                            )
-                        }
-
-                        Text(
-                            modifier = Modifier.weight(1f, fill = false),
-                            text = stringResource(R.string.delete),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = LocalCustomColors.current.closeButton,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                ExtraOption(
+                    text = stringResource(R.string.delete),
+                    icon = DeleteIco,
+                    color = LocalCustomColors.current.closeButton,
+                    onClick = {
+                        onCardDelete()
+                        animateAndDismiss()
                     }
-                }
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun ExtraOption(
+    text: String,
+    icon: ImageVector,
+    color: Color = Color.Unspecified,
+    onClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+
+    Box(
+        modifier = Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onClick()
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(MaterialTheme.spacing.screenHorizontal),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onClick()
+                }
+            ) {
+                Icon(
+                    imageVector = icon,
+                    modifier = Modifier.size(MaterialTheme.dimens.iconLarge),
+                    tint = color.takeOrElse { LocalContentColor.current },
+                    contentDescription = null
+                )
+            }
+
+            Text(
+                modifier = Modifier.weight(1f, fill = false),
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                color = color,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

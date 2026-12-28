@@ -95,6 +95,7 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.YearSezon
 import com.example.garden.ui.components.AppAsyncImage
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CardPreview
 import com.example.garden.ui.components.CardWatchedProgressLine
 import com.example.garden.ui.components.CloseButton
@@ -118,6 +119,7 @@ import com.example.garden.ui.utils.clearFocus
 import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.getCardWidth
 import com.example.garden.ui.utils.getLargeCardWidth
+import com.example.garden.ui.utils.isNull
 import com.example.garden.ui.utils.toDp
 import com.example.garden.utils.getAllChapters
 import com.example.garden.utils.isLocalId
@@ -165,6 +167,7 @@ fun MangaPage(
     /** (главы, с какой главы начать, ключ результата закрытия читалки) */
     onOpenChapter: (List<ChapterInfo>, Int?, String) -> Unit = { _, _, _ -> },
     onOpenCard: (ObjectData.Card.Manga) -> Unit = {},
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>
 ) {
     val haptic = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -206,7 +209,12 @@ fun MangaPage(
     }
 
     val isSaved = localId != null
-    val mangaDexId = card.mangadexCardId
+    val mangaDexId = card.mangadexCardId ?: card.externalId
+
+    // страница открыта: проверяем, нет ли этой манги на MangaDex
+    LaunchedEffect(card.id) { mainViewModel.matchCard(card) }
+
+    val pageActions = getPageActions(card)
 
     // ── информация о тайтле с MangaDex ──
     var remoteManga by remember(mangaDexId) { mutableStateOf<Manga?>(null) }
@@ -247,7 +255,13 @@ fun MangaPage(
     // Для сохранённой карточки показываем её данные, для web — свежие с MangaDex
     val remoteCard = remember(remoteManga) { remoteManga?.toMangaCard() }
     val shown: ObjectData.Card.Manga =
-        if (isSaved) card
+        if (isSaved) card.copy(
+            // своё главнее, а пустое берём с MangaDex
+            image = if (card.image.isNull()) remoteCard?.image ?: card.image else card.image,
+            description = card.description.ifBlank { remoteCard?.description.orEmpty() },
+            author = card.author.ifBlank { remoteCard?.author.orEmpty() },
+            genre = card.genre.ifEmpty { remoteCard?.genre.orEmpty() }
+        )
         else remoteCard?.copy(id = card.id, position = card.position) ?: card
 
     // ── главы ──
@@ -826,6 +840,25 @@ fun MangaPage(
                     onDismissRequest = { isExtraMenuOpened = false },
                     hazeState = LocalHazeLayers.current.mainScreen
                 ) {
+                    pageActions.forEach { action ->
+                        PopupMenuItem(
+                            text = stringResource(action.titleId),
+                            onClick = {
+                                tick()
+                                isExtraMenuOpened = false
+                                action.onClick()
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+                                )
+                            }
+                        )
+                    }
+
                     PopupMenuItem(
                         text = stringResource(R.string.AboutPage),
                         textColor = MaterialTheme.colorScheme.onSurface,

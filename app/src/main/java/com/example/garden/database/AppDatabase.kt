@@ -10,10 +10,12 @@ import com.example.garden.database.converters.GridGenreConverters
 import com.example.garden.database.converters.ImageDataConverter
 import com.example.garden.database.converters.LinkDataConverter
 import com.example.garden.database.converters.ObjectDataConverter
+import com.example.garden.database.dao.HistoryDao
 import com.example.garden.database.dao.ObjectLinkDao
 import com.example.garden.database.dao.ObjectDataDao
 import com.example.garden.database.dao.RecentQueriesDao
 import com.example.garden.database.dao.WebObjectDataDao
+import com.example.garden.database.entities.HistoryEntity
 import com.example.garden.database.entities.ObjectLinkEntity
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.ObjectFtsEntity
@@ -28,9 +30,10 @@ import com.example.garden.database.entities.WebObjectEntity
         ObjectFtsEntity::class,
         RecentQueriesEntity::class,
         WebObjectEntity::class,
+        HistoryEntity::class,
     ],
     views = [ResolvedObjectEntity::class],
-    version = 50,
+    version = 51,
     exportSchema = false
 )
 @TypeConverters(
@@ -46,6 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun objectLinkDao(): ObjectLinkDao
     abstract fun resentQueriesDao(): RecentQueriesDao
     abstract fun webObjectDataDao(): WebObjectDataDao
+    abstract fun historyDao(): HistoryDao
 
     companion object {
         @Volatile

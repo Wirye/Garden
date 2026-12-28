@@ -29,7 +29,11 @@ interface ObjectDataDao {
           AND (
             json_extract(info, '$.author') = :artistName COLLATE NOCASE
             OR 
+            json_extract(info, '$.author') LIKE :artistName || '\%MB$%' ESCAPE '\'
+            OR 
             json_extract(info, '$.authors') LIKE '%"' || :artistName || '"%' COLLATE NOCASE
+            OR 
+            json_extract(info, '$.authors') LIKE '%"' || :artistName || '\%MB$%' ESCAPE '\'
           )
     """)
     suspend fun deleteLinkedCards(artistName: String): Int
@@ -45,6 +49,41 @@ interface ObjectDataDao {
 
     @Query("SELECT * FROM objectData WHERE link NOT LIKE 'insert:%' AND json_extract(info, '$.mangadexCardId') IS :mangaDexCardId LIMIT 1")
     suspend fun getCardByMangaDexCardId(mangaDexCardId: String): ObjectEntity?
+
+    /** Сама строка, без подстановки оригинала по insert */
+    @Query("SELECT * FROM objectData WHERE id = :id LIMIT 1")
+    suspend fun getRawObjectById(id: Long): ObjectEntity?
+
+    @Query("SELECT * FROM objectData WHERE externalId = :externalId AND elementType = :elementType AND link NOT LIKE 'insert:%' LIMIT 1")
+    suspend fun getByExternalId(externalId: String, elementType: ElementType): ObjectEntity?
+
+    @Query("SELECT * FROM objectData WHERE externalId IN (:externalIds) AND elementType = :elementType AND link NOT LIKE 'insert:%'")
+    suspend fun getByExternalIds(externalIds: List<String>, elementType: ElementType): List<ObjectEntity>
+
+    @Query("SELECT * FROM objectData WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<ObjectEntity>
+
+    @Query("SELECT * FROM objectData WHERE elementType = :elementType AND link NOT LIKE 'insert:%'")
+    suspend fun getOriginalsByElementType(elementType: ElementType): List<ObjectEntity>
+
+    @Query("SELECT * FROM objectData WHERE elementType = :elementType AND LOWER(name) = LOWER(:name) AND link NOT LIKE 'insert:%'")
+    suspend fun getOriginalsByName(name: String, elementType: ElementType): List<ObjectEntity>
+
+    /** Грубый отбор: в JSON встречается имя или MBID. Точное сравнение авторов делает вызывающий код. */
+    @Query("""
+        SELECT * FROM objectData
+        WHERE elementType = :elementType
+          AND link NOT LIKE 'insert:%'
+          AND (INSTR(info, :name) > 0 OR (:mbid IS NOT NULL AND INSTR(info, :mbid) > 0))
+        ORDER BY id DESC
+    """)
+    suspend fun getOriginalsMentioning(name: String, mbid: String?, elementType: ElementType): List<ObjectEntity>
+
+    @Query("SELECT * FROM objectData WHERE json_extract(info, '$.favourite') = 1 AND link NOT LIKE 'insert:%' ORDER BY id DESC")
+    suspend fun getFavourites(): List<ObjectEntity>
+
+    @Query("UPDATE objectData SET externalId = :externalId, dontMatchExternalIds = :dontMatchExternalIds WHERE id = :id")
+    suspend fun updateExternalId(id: Long, externalId: String?, dontMatchExternalIds: List<String>)
 
     @Transaction
     @Query("SELECT * FROM objectData WHERE page = :page AND parentId IS NULL ORDER BY position ASC")
@@ -67,6 +106,18 @@ interface ObjectDataDao {
         child.link AS link,
         child.isUserCreated AS isUserCreated,
         child.source AS source,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.externalId 
+            ELSE child.externalId 
+        END AS externalId,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.dontMatchExternalIds 
+            ELSE child.dontMatchExternalIds 
+        END AS dontMatchExternalIds,
         
         CASE 
             WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
@@ -102,6 +153,18 @@ interface ObjectDataDao {
         child.link AS link,
         child.isUserCreated AS isUserCreated,
         child.source AS source,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.externalId 
+            ELSE child.externalId 
+        END AS externalId,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.dontMatchExternalIds 
+            ELSE child.dontMatchExternalIds 
+        END AS dontMatchExternalIds,
         
         CASE 
             WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
@@ -137,6 +200,18 @@ interface ObjectDataDao {
         child.link AS link,
         child.isUserCreated AS isUserCreated,
         child.source AS source,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.externalId 
+            ELSE child.externalId 
+        END AS externalId,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.dontMatchExternalIds 
+            ELSE child.dontMatchExternalIds 
+        END AS dontMatchExternalIds,
         
         CASE 
             WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
@@ -172,6 +247,18 @@ interface ObjectDataDao {
         child.link AS link,
         child.isUserCreated AS isUserCreated,
         child.source AS source,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.externalId 
+            ELSE child.externalId 
+        END AS externalId,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.dontMatchExternalIds 
+            ELSE child.dontMatchExternalIds 
+        END AS dontMatchExternalIds,
         
         CASE 
             WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
@@ -206,6 +293,18 @@ interface ObjectDataDao {
         child.link AS link,
         child.isUserCreated AS isUserCreated,
         child.source AS source,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.externalId 
+            ELSE child.externalId 
+        END AS externalId,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.dontMatchExternalIds 
+            ELSE child.dontMatchExternalIds 
+        END AS dontMatchExternalIds,
         
         CASE 
             WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
@@ -240,6 +339,18 @@ interface ObjectDataDao {
         child.link AS link,
         child.isUserCreated AS isUserCreated,
         child.source AS source,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.externalId 
+            ELSE child.externalId 
+        END AS externalId,
+
+        CASE 
+            WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 
+            THEN parent.dontMatchExternalIds 
+            ELSE child.dontMatchExternalIds 
+        END AS dontMatchExternalIds,
         
         CASE 
             WHEN child.link LIKE 'insert:%' AND parent.id IS NOT NULL 

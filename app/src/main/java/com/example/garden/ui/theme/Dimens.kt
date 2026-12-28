@@ -39,6 +39,14 @@ data class Dimens(
     val dotSize: Dp = 7.dp,
     val flatGridItemHeight: Dp = 100.dp,
     val loadingIndicatorSizeInCarousels: Dp = 64.dp,
+    val trackCoverSize: Dp = 48.dp,
+    val trackNumberWidth: Dp = 28.dp,
+    val avatarSize: Dp = 32.dp,
+    val pageCoverSize: Dp = 240.dp,
+    val pageHeaderPaneMaxWidth: Dp = 360.dp,
+    val artistPhotoMaxHeight: Dp = 380.dp,
+    val pageContentMaxWidth: Dp = 840.dp,
+    val flatGridItemMinWidth: Dp = 340.dp,
 )
 
 private val tabletDimens = Dimens(maxPopupElementWidth = 400.dp)

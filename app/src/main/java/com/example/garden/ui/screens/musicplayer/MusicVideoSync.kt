@@ -6,6 +6,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,8 +22,9 @@ class MusicVideoSync(
     context: Context,
     private val audio: Player,
     videoUri: Uri,
+    mediaSourceFactory: MediaSource.Factory,
 ) {
-    val player: ExoPlayer = ExoPlayer.Builder(context).build().apply {
+    val player: ExoPlayer = ExoPlayer.Builder(context).setMediaSourceFactory(mediaSourceFactory).build().apply {
         // без аудиодорожки: нет декодера, нет конфликтов с аудиофокусом
         trackSelectionParameters = trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)

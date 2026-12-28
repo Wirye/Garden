@@ -101,10 +101,7 @@ import com.example.garden.ui.components.icons.DeleteIco
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.theme.windowSizeClass
 import com.example.garden.ui.utils.RequestNotificationPermissionOnce
-import com.example.garden.utils.isLocalId
-import com.example.garden.utils.toLongId
 import com.example.garden.viewmodel.LayersViewModel
-import com.example.garden.viewmodel.MainViewModel
 import com.example.garden.viewmodel.MusicPlayerViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -177,16 +174,14 @@ fun MusicPlayer(
     onOpenArtist: (rawArtist: String) -> Unit,
     modifier: Modifier = Modifier,
     onToggleFavourite: (ObjectData.Card.Music) -> Unit = {},
-    mainViewModel: MainViewModel,
     musicPlayerViewModel: MusicPlayerViewModel = viewModel(),
 ) {
     val layer = layersViewModel.musicPlayerLayer ?: return
 
     val state by musicPlayerViewModel.state.collectAsStateWithLifecycle()
     val videoPlayer by musicPlayerViewModel.videoPlayer.collectAsStateWithLifecycle()
-    val trackEntity = if ((state.track ?: layer.card).id.isLocalId()) mainViewModel.getObjectByIdAsFlow((state.track ?: layer.card).id.toLongId()).collectAsStateWithLifecycle(null).value else null
-    val track = (trackEntity?.info?.injectLocalObjectEntityData(trackEntity) as? ObjectData.Card.Music)
-        ?: (state.track ?: layer.card)
+    // карточка приходит из очереди и обновляется вместе с БД
+    val track = state.track ?: layer.card
     val expanded = layersViewModel.isMusicPlayerExpanded
     val layoutInfo = currentPlayerLayoutInfo()
     val mode = layoutInfo.mode
@@ -238,9 +233,8 @@ fun MusicPlayer(
     LaunchedEffect(videoVisible) { musicPlayerViewModel.setVideoVisible(videoVisible) }
     DisposableEffect(Unit) { onDispose { musicPlayerViewModel.setVideoVisible(false) } }
 
-    // Ключ - id слоя: «следующий трек» меняет state.track, но не слой, поэтому старая карточка не перезапускается.
-    LaunchedEffect(layer.id) { musicPlayerViewModel.play(layer.card) }
-    if (state.track != null) RequestNotificationPermissionOnce()
+    // восстановленная после перезапуска очередь ещё не играет, спрашивать рано
+    if (state.isPlaying) RequestNotificationPermissionOnce()
 
     // 0 = свёрнут (мини/капсула), 1 = развёрнут; стартует с 0, поэтому открытие всегда анимируется
     val progress = remember { MorphProgress(0f) }
@@ -277,8 +271,8 @@ fun MusicPlayer(
         }
     }
 
-    // Значок избранного переключается сразу; данные в карточке плеера обновятся позже (этап 11).
-    var favouriteOverride by remember(track.id) { mutableStateOf<Boolean?>(null) }
+    // Значок избранного переключается сразу, а карточка обновится, когда изменение дойдёт до БД.
+    var favouriteOverride by remember(track.id, track.favourite) { mutableStateOf<Boolean?>(null) }
     val favourite = favouriteOverride ?: track.favourite
 
     // «Назад»: сначала закрывает панель, потом сворачивает плеер (обработчик, объявленный позже, главнее)

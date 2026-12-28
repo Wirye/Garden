@@ -1,6 +1,5 @@
 package com.example.garden.utils
 
-import com.example.garden.MANGA_LANGUAGES
 import com.example.garden.database.entities.ChapterInfo
 import com.example.garden.database.entities.ChapterVariant
 import com.example.garden.database.entities.ElementType
@@ -23,19 +22,14 @@ import com.github.wirye.mangaDexKt.model.Manga
 import com.github.wirye.mangaDexKt.model.artistNames
 import com.github.wirye.mangaDexKt.model.authorNames
 import com.github.wirye.mangaDexKt.model.coverUrl
-import com.github.wirye.mangaDexKt.model.description
-import com.github.wirye.mangaDexKt.model.displayTitle
 import com.github.wirye.mangaDexKt.model.isReadableInMangaDex
 import com.github.wirye.mangaDexKt.model.scanlationGroupNames
-import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 // ───────────────────────────── карточка ─────────────────────────────
 
 /** UUID MangaDex → стабильный положительный Long (для id вида "Web_<long>"). */
-fun String.mangaDexLongId(): Long =
-    runCatching { UUID.fromString(this).mostSignificantBits and Long.MAX_VALUE }
-        .getOrElse { hashCode().toLong() and Long.MAX_VALUE }
+fun String.mangaDexLongId(): Long = uuidToLongId()
 
 private val tagToGenre: Map<String, Genre> = mapOf(
     "Action" to Genre.Action,
@@ -85,19 +79,37 @@ private fun Manga.toGenres(): List<GridGenreItem> {
     return result.distinct()
 }
 
+/** Название на языке системы. Перевод часто лежит только среди альтернативных названий. */
+private fun Manga.preferredTitle(): String {
+    val main = attributes.title.values
+    val all = listOf(main) + attributes.altTitles.map { it.values }
+    val language = pickLanguage(all.flatMap { it.keys })
+    return (language?.let { code -> all.firstNotNullOfOrNull { it[code]?.takeIf(String::isNotBlank) } }
+        ?: main.values.firstOrNull { it.isNotBlank() }
+        ?: all.firstNotNullOfOrNull { titles -> titles.values.firstOrNull { it.isNotBlank() } })
+        .orEmpty()
+}
+
+/** Описание на языке системы, а если его нет, английское или любое другое */
+private fun Manga.preferredDescription(): String {
+    val descriptions = attributes.description.values.filterValues { it.isNotBlank() }
+    val language = pickLanguage(descriptions.keys)
+    return (language?.let { descriptions[it] } ?: descriptions["en"] ?: descriptions.values.firstOrNull()).orEmpty()
+}
+
 /** Аналог Release.toObjectEntity для AniLibria. */
 fun Manga.toObjectEntity(
     position: Int,
     sourceType: EntitySourceType = EntitySourceType.Web,
 ): ObjectEntity {
-    val title = displayTitle(*MANGA_LANGUAGES.toTypedArray()).orEmpty()
+    val title = preferredTitle()
     val card = ObjectData.Card.Manga(
         name = title,
         author = (authorNames + artistNames).distinct().firstOrNull().orEmpty(),
         image = coverUrl(CoverSize.W512)?.let { ImageData.Url(it) }
             ?: ImageData.Resource(SavedIcons.INFO_ICO),
         genre = toGenres(),
-        description = description(*MANGA_LANGUAGES.toTypedArray()).orEmpty(),
+        description = preferredDescription(),
         mangadexCardId = id,
     )
     return ObjectEntity(
@@ -110,6 +122,7 @@ fun Manga.toObjectEntity(
         link = LinkData.Self,
         isUserCreated = false,
         name = title,
+        externalId = id,
         info = card,
     )
 }
@@ -119,23 +132,24 @@ fun Manga.toMangaCard(position: Int = 0): ObjectData.Card.Manga =
 
 // ───────────────────────────── главы ─────────────────────────────
 
-/** Все главы манги (фид отдаётся страницами по 100). */
-suspend fun MangaDexClient.getAllChapters(
-    mangaId: String,
-    languages: Collection<String> = MANGA_LANGUAGES,
-): Result<List<Chapter>> = try {
+private const val FEED_PAGE_SIZE = 500
+
+/** Дальше этого MangaDex страницы не отдаёт */
+private const val FEED_MAX_OFFSET = 10_000
+
+/** Все главы манги на всех языках: перевод выбирает пользователь. */
+suspend fun MangaDexClient.getAllChapters(mangaId: String): Result<List<Chapter>> = try {
     val all = mutableListOf<Chapter>()
     var offset = 0
     while (true) {
         val page = chapter.getMangaFeed(
             mangaId = mangaId,
-            translatedLanguage = languages.toSet(),
-            limit = 100,
+            limit = FEED_PAGE_SIZE,
             offset = offset,
         ).getOrThrow()
         all += page.items
         offset += page.items.size
-        if (!page.hasMore || page.items.isEmpty()) break
+        if (!page.hasMore || page.items.isEmpty() || offset + FEED_PAGE_SIZE > FEED_MAX_OFFSET) break
     }
     Result.success(all)
 } catch (e: CancellationException) {
@@ -150,14 +164,17 @@ suspend fun MangaDexClient.getAllChapters(
  *  - прогресс и локальные страницы берутся из сохранённой главы с тем же номером
  *    (или с той же позицией, если номера у локальной главы нет);
  *  - локальные главы, которых нет на MangaDex, добавляются в конец.
+ *  - среди переводов первым стоит язык системы, остальные по алфавиту.
  * Возвращает список по возрастанию.
  */
 fun List<Chapter>.toChapterInfos(local: List<ChapterInfo>): List<ChapterInfo> {
+    val systemLanguage = pickLanguage(mapNotNull { it.attributes.translatedLanguage }.distinct())
     val groups = this
         .filter { it.isReadableInMangaDex }
         .sortedWith(
             compareBy<Chapter> { it.attributes.chapter?.toFloatOrNull() ?: Float.MAX_VALUE }
-                .thenBy { MANGA_LANGUAGES.indexOf(it.attributes.translatedLanguage).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+                .thenByDescending { it.attributes.translatedLanguage == systemLanguage }
+                .thenBy { it.attributes.translatedLanguage.orEmpty() }
         )
         .groupBy { it.attributes.chapter.orEmpty() } // LinkedHashMap — порядок сохраняется
 

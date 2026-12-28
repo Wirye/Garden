@@ -15,10 +15,19 @@ import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
+import com.example.garden.musicplayer.ArtistRef
+import com.example.garden.repository.history.HistoryRepository
+import com.example.garden.repository.matching.MatchingRepository
 import com.example.garden.repository.objectLinks.ObjectLinksRepository
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.uiRepository.UiRepository
+import com.example.garden.repository.webObjects.WebObjectsUpdater
+import com.example.garden.utils.isAutoLinked
+import com.example.garden.utils.isLocalId
+import com.example.garden.utils.manualExternalId
 import com.example.garden.utils.toLongId
+import com.example.garden.utils.webArtistCard
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +45,12 @@ sealed interface CarouselState {
 class MainViewModel(
     private val repository: ObjectRepository,
     private val uiRepository: UiRepository,
-    private val objectLinksRepository: ObjectLinksRepository
+    private val objectLinksRepository: ObjectLinksRepository,
+    private val matchingRepository: MatchingRepository,
+    private val historyRepository: HistoryRepository,
+    private val webObjectsUpdater: WebObjectsUpdater,
+    /** Работа, которая не должна прерваться вместе с экраном: сопоставление, история, обновление списков */
+    private val applicationScope: CoroutineScope
 ) : ViewModel() {
     private val _carouselStates = MutableStateFlow<Map<String, CarouselState>>(emptyMap())
     val carouselStates: StateFlow<Map<String, CarouselState>> = _carouselStates.asStateFlow()
@@ -46,7 +60,7 @@ class MainViewModel(
 
     fun getPagePagingObjects(page: PageType): Flow<PagingData<ObjectWithChilds2>> {
         return pagingFlowsCache.getOrPut(page) {
-            uiRepository.getPagePagingObjects(page)
+            uiRepository.getPagePagingObjects(page, viewModelScope)
                 .cachedIn(viewModelScope)
         }
     }
@@ -138,6 +152,49 @@ class MainViewModel(
         )
     }
 
+    /** Страницу карточки открыли */
+    fun registerOpen(card: ObjectData.Card) {
+        applicationScope.launch {
+            historyRepository.registerOpen(card)
+            webObjectsUpdater.onHistoryChanged()
+            if (card is ObjectData.Card.Artist) webObjectsUpdater.update(CollectionType.ArtistsForYou)
+        }
+    }
+
+    /** «Это не тот»: разорвать автоматическую связь карточки с источником */
+    fun rejectMatch(card: ObjectData.Card) {
+        if (!card.isAutoLinked) return
+        applicationScope.launch {
+            // в карусели может лежать ссылка на карточку, а связь хранится у оригинала
+            val original = repository.getRootObjectById(card.id.toLongId()) ?: return@launch
+            matchingRepository.rejectMatch(original.id.toLongId())
+        }
+    }
+
+    /** Полная проверка карточки при открытии её страницы */
+    fun matchCard(card: ObjectData.Card) {
+        if (card.id.isLocalId() && card.externalId == null) {
+            applicationScope.launch { matchingRepository.match(card.id.toLongId()) }
+        }
+    }
+
+    /** Локальная карточка артиста, если она есть, иначе то, что известно из автора трека */
+    suspend fun getArtistCard(artist: ArtistRef): ObjectData.Card.Artist =
+        repository.findArtist(artist) ?: webArtistCard(artist.musicBrainzId, artist.name)
+
+    suspend fun getCardByExternalId(externalId: String, elementType: ElementType): ObjectData.Card? =
+        repository.getByExternalId(externalId, elementType)
+            ?.let { it.info.injectLocalObjectEntityData(it) as? ObjectData.Card }
+
+    fun removeFromCollection(collectionType: CollectionType, card: ObjectData.Card) {
+        applicationScope.launch { webObjectsUpdater.removeFromCollection(collectionType, card) }
+    }
+
+    /** Избранное изменилось: здесь или в аккаунте AniLibria */
+    fun onFavouritesChanged() {
+        applicationScope.launch { webObjectsUpdater.update(CollectionType.Favourites) }
+    }
+
     suspend fun updateFavourite(id: Long, newValue: Boolean) {
         val obj = repository.getById(id) ?: return
         repository.justUpsertObject(
@@ -145,6 +202,7 @@ class MainViewModel(
                 info = obj.info.copyWithFavourite(newValue)
             )
         )
+        onFavouritesChanged()
     }
 
     suspend fun updateCardsPositions(cards: List<ObjectData.Card>) =
@@ -172,7 +230,27 @@ class MainViewModel(
             position = maxPosition?.plus(1) ?: 0
         )
 
-        return repository.saveObject(newData, page, parentId)
+        val oldManualId = (repository.getRawById(data.id.toLongId())?.info as? ObjectData.Card)?.manualExternalId
+
+        val id = repository.saveObject(newData, page, parentId)
+        onCardSaved(id, isManualLinkRemoved = oldManualId != null)
+        return id
+    }
+
+    private fun onCardSaved(id: Long, isManualLinkRemoved: Boolean) {
+        applicationScope.launch {
+            val saved = repository.getRawById(id) ?: return@launch
+            val externalId = saved.externalId
+            when {
+                saved.link is LinkData.Insert || saved.info !is ObjectData.Card -> return@launch
+                externalId != null -> {
+                    webObjectsUpdater.linkLocal(externalId, saved.elementType, id)
+                    historyRepository.onLinked(id, externalId)
+                }
+                // ручную связь убрали: ищем пару сами
+                isManualLinkRemoved -> matchingRepository.match(id)
+            }
+        }
     }
 
     suspend fun insertObjectWithLinkInsert(parentId: Long, targetId: Long) {
@@ -280,5 +358,9 @@ class MainViewModel(
             position = obj.position,
             author = if (obj.info is ObjectData.Card.Artist) obj.name else null
         )
+        applicationScope.launch {
+            historyRepository.onLocalDeleted(id)
+            webObjectsUpdater.onLocalDeleted(id)
+        }
     }
 }

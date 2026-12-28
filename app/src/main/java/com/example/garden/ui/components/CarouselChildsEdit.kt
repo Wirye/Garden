@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.garden.R
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.ObjectData
+import com.example.garden.musicplayer.artistNames
 import com.example.garden.ui.components.icons.DragHandleIco
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
@@ -264,7 +265,7 @@ fun CardPreview(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                val authors = if (card is ObjectData.Card.Music) card.authors else listOf(card.author)
+                val authors = card.artistNames()
                 val isAnimeCard = card is ObjectData.Card.Anime
                 if (cardElType != ElementType.ArtistCard) {
                     Text(

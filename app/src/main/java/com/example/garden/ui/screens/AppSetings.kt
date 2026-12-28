@@ -57,7 +57,10 @@ import com.example.garden.database.entities.SavedIcons
 import com.example.garden.ui.components.AppAsyncImage
 import com.example.garden.ui.components.CloseButton
 import com.example.garden.ui.components.DialogWithChoice
+import com.example.garden.ui.components.ListenBrainzTokenSettings
+import com.example.garden.ui.components.LyricsPrioritySettings
 import com.example.garden.ui.components.SettingsBlock
+import com.example.garden.ui.components.YtDlpSettings
 import com.example.garden.ui.components.icons.LoginIco
 import com.example.garden.ui.components.icons.LogoutIco
 import com.example.garden.ui.components.icons.SearchIco
@@ -68,6 +71,7 @@ import com.example.garden.ui.utils.clearFocus
 import com.example.garden.utils.search.searchInList
 import com.example.garden.viewmodel.AuthViewModel
 import com.example.garden.viewmodel.LayersViewModel
+import com.example.garden.viewmodel.MusicSettingsViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -78,6 +82,7 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 fun AppSettings(
     authViewModel: AuthViewModel,
+    musicSettingsViewModel: MusicSettingsViewModel,
     layersViewModel: LayersViewModel,
     onClose: () -> Unit
 ) {
@@ -110,6 +115,9 @@ fun AppSettings(
 
     val settings = listOf(
         stringResource(R.string.AniLibriaAccount),
+        stringResource(R.string.settingsLyricsPriority),
+        stringResource(R.string.settingsListenBrainzToken),
+        stringResource(R.string.settingsYtDlp),
         stringResource(R.string.AboutApp)
     )
 
@@ -335,6 +343,14 @@ fun AppSettings(
                                 }
                             }
                         }
+
+                        stringResource(R.string.settingsLyricsPriority) ->
+                            LyricsPrioritySettings(musicSettingsViewModel)
+
+                        stringResource(R.string.settingsListenBrainzToken) ->
+                            ListenBrainzTokenSettings(musicSettingsViewModel)
+
+                        stringResource(R.string.settingsYtDlp) -> YtDlpSettings(musicSettingsViewModel)
 
                         stringResource(R.string.AboutApp) -> {
                             SettingsBlock {

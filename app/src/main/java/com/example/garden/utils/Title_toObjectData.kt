@@ -20,6 +20,7 @@ fun Title.toObjectEntity(position: Int, sourceType: EntitySourceType): ObjectEnt
         link = LinkData.Self,
         isUserCreated = false,
         name = (this.name?.russian) ?: "",
+        externalId = this.id.toString(),
         info = ObjectData.Card.Anime(
             id = "${sourceType.name}_-1",
             position = position,

@@ -42,10 +42,12 @@ import com.example.garden.Layer
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.LayoutType
 import com.example.garden.database.entities.ObjectData
+import com.example.garden.musicplayer.artistNames
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.utils.getAspectRatio
 import com.example.garden.ui.utils.toDp
+import com.example.garden.utils.isUnavailable
 import com.example.garden.utils.isWebId
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -62,7 +64,8 @@ fun StandardCarousel(
     marginBetweenElements: Dp,
     onEditCard: (ObjectData.Card) -> Unit,
     onClickCard: (ObjectData.Card) -> Unit,
-    onDeleteCard: (String) -> Unit
+    onDeleteCard: (String) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction> = { emptyList() }
 ) {
     val savedCardIndex = layer.scrollPositionCarousels[parent.id] ?: 0
 
@@ -136,7 +139,7 @@ fun StandardCarousel(
                     isCircleBanner = card is ObjectData.Card.Artist,
                     showName = parent.childsShowName,
                     showAuthor = parent.childsShowAuthor,
-                    authors = if (card is ObjectData.Card.Music) card.authors else listOf(card.author),
+                    authors = card.artistNames(),
                     isAnimeCard = card is ObjectData.Card.Anime,
                     name = card.name,
                     image = card.image,
@@ -146,6 +149,8 @@ fun StandardCarousel(
                     isAuthorExists = card !is ObjectData.Card.Artist,
                     isSupportEditing = card.isUserCreated && !card.id.isWebId(),
                     isSupportDeleting = card.isUserCreated && !card.id.isWebId(),
+                    extraActions = getCardActions(card),
+                    isActive = !card.isUnavailable,
                     onEdit = { onEditCard(card) },
                     onDelete = { onDeleteCard(card.id) },
                     onClick = { onClickCard(card) }
@@ -170,7 +175,8 @@ fun FlatGridCarousel(
     isSearchSelectionMode: Boolean = false,
     onEditCard: (ObjectData.Card) -> Unit,
     onClickCard: (ObjectData.Card) -> Unit,
-    onDeleteCard: (String) -> Unit
+    onDeleteCard: (String) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction> = { emptyList() }
 ) {
     val savedCardIndex = layer.scrollPositionCarousels[parent.id] ?: 0
 
@@ -243,7 +249,7 @@ fun FlatGridCarousel(
                     isCircleBanner = card is ObjectData.Card.Artist,
                     showName = parent.childsShowName,
                     showAuthor = parent.childsShowAuthor,
-                    authors = if (card is ObjectData.Card.Music) card.authors else listOf(card.author),
+                    authors = card.artistNames(),
                     isAnimeCard = card is ObjectData.Card.Anime,
                     name = card.name,
                     image = card.image,
@@ -253,6 +259,8 @@ fun FlatGridCarousel(
                     namePosition = parent.childsNamePosition,
                     isSupportEditing = card.isUserCreated && !card.id.isWebId(),
                     isSupportDeleting = card.isUserCreated && !card.id.isWebId(),
+                    extraActions = getCardActions(card),
+                    isActive = !card.isUnavailable,
                     onEdit = { onEditCard(card) },
                     onDelete = { onDeleteCard(card.id) },
                     onClick = { onClickCard(card) }
@@ -289,7 +297,8 @@ fun PagedGridCarousel(
     marginBetweenElements: Dp,
     onEditCard: (ObjectData.Card) -> Unit,
     onClickCard: (ObjectData.Card) -> Unit,
-    onDeleteCard: (String) -> Unit
+    onDeleteCard: (String) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction> = { emptyList() }
 ) {
     val itemsPerPage = (objectsInLine * maxLines).coerceAtLeast(1)
     val savedCardIndex = layer.scrollPositionCarousels[parent.id] ?: 0
@@ -395,9 +404,7 @@ fun PagedGridCarousel(
                                 isCircleBanner = card is ObjectData.Card.Artist,
                                 showName = parent.childsShowName,
                                 showAuthor = parent.childsShowAuthor,
-                                authors = if (card is ObjectData.Card.Music) card.authors else listOf(
-                                    card.author
-                                ),
+                                authors = card.artistNames(),
                                 isAnimeCard = card is ObjectData.Card.Anime,
                                 name = card.name,
                                 image = card.image,
@@ -407,6 +414,8 @@ fun PagedGridCarousel(
                                 isAuthorExists = card !is ObjectData.Card.Artist,
                                 isSupportEditing = card.isUserCreated && !card.id.isWebId(),
                                 isSupportDeleting = card.isUserCreated && !card.id.isWebId(),
+                                extraActions = getCardActions(card),
+                                isActive = !card.isUnavailable,
                                 onEdit = { onEditCard(card) },
                                 onDelete = { onDeleteCard(card.id) },
                                 onClick = { onClickCard(card) }
@@ -480,7 +489,8 @@ fun GridCarousel(
     marginBetweenElements: Dp,
     onEditCard: (ObjectData.Card) -> Unit,
     onClickCard: (ObjectData.Card) -> Unit,
-    onDeleteCard: (String) -> Unit
+    onDeleteCard: (String) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction> = { emptyList() }
 ) {
     val totalRows = (childs.size + objectsInLine - 1) / objectsInLine
 
@@ -513,9 +523,7 @@ fun GridCarousel(
                             isCircleBanner = card is ObjectData.Card.Artist,
                             showName = parent.childsShowName,
                             showAuthor = parent.childsShowAuthor,
-                            authors = if (card is ObjectData.Card.Music) card.authors else listOf(
-                                card.author
-                            ),
+                            authors = card.artistNames(),
                             isAnimeCard = card is ObjectData.Card.Anime,
                             name = card.name,
                             image = card.image,
@@ -525,6 +533,8 @@ fun GridCarousel(
                             isAuthorExists = card !is ObjectData.Card.Artist,
                             isSupportEditing = card.isUserCreated && !card.id.isWebId(),
                             isSupportDeleting = card.isUserCreated && !card.id.isWebId(),
+                            extraActions = getCardActions(card),
+                            isActive = !card.isUnavailable,
                             onEdit = { onEditCard(card) },
                             onDelete = { onDeleteCard(card.id) },
                             onClick = { onClickCard(card) }
@@ -550,7 +560,8 @@ fun CarouselFactory(
     marginBetweenElements: Dp,
     onEditCard: (ObjectData.Card) -> Unit,
     onClickCard: (ObjectData.Card) -> Unit,
-    onDeleteCard: (String) -> Unit
+    onDeleteCard: (String) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction> = { emptyList() }
 ) {
     when (carousel.layoutType) {
         LayoutType.CAROUSEL_GRID -> {
@@ -565,7 +576,8 @@ fun CarouselFactory(
                 marginBetweenElements = marginBetweenElements,
                 onEditCard = onEditCard,
                 onClickCard = onClickCard,
-                onDeleteCard = onDeleteCard
+                onDeleteCard = onDeleteCard,
+                getCardActions = getCardActions
             )
         }
 
@@ -583,7 +595,8 @@ fun CarouselFactory(
                 marginBetweenElements = marginBetweenElements,
                 onEditCard = onEditCard,
                 onClickCard = onClickCard,
-                onDeleteCard = onDeleteCard
+                onDeleteCard = onDeleteCard,
+                getCardActions = getCardActions
             )
         }
 
@@ -600,7 +613,8 @@ fun CarouselFactory(
                 marginBetweenElements = marginBetweenElements,
                 onEditCard = onEditCard,
                 onClickCard = onClickCard,
-                onDeleteCard = onDeleteCard
+                onDeleteCard = onDeleteCard,
+                getCardActions = getCardActions
             )
         }
 
@@ -616,7 +630,8 @@ fun CarouselFactory(
                 marginBetweenElements = marginBetweenElements,
                 onEditCard = onEditCard,
                 onClickCard = onClickCard,
-                onDeleteCard = onDeleteCard
+                onDeleteCard = onDeleteCard,
+                getCardActions = getCardActions
             )
         }
     }

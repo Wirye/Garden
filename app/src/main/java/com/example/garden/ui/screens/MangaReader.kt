@@ -113,6 +113,7 @@ import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.utils.blockGestures
 import com.example.garden.ui.utils.clearFocus
 import com.example.garden.utils.forStorage
+import com.example.garden.utils.pickLanguage
 import com.example.garden.viewmodel.MainViewModel
 import com.github.wirye.mangaDexKt.model.ChapterPages
 import com.github.wirye.mangaDexKt.model.ImageQuality
@@ -156,14 +157,15 @@ private fun ChapterInfo.translations(): List<Translation> =
     pages.flatMap { p -> p.variants.map { it.language } }.distinct().map { LocalTranslation(it) } +
             variants.map { WebTranslation(it) }
 
-/** Тот же перевод → тот же язык → первый доступный. */
+/** Тот же перевод → тот же язык → язык системы → первый доступный. */
 private fun List<Translation>.pick(preferred: String?): Translation? {
     if (preferred != null) {
         firstOrNull { it.label == preferred }?.let { return it }
         val lang = preferred.substringBefore(" ·")
         firstOrNull { it.language.equals(lang, ignoreCase = true) }?.let { return it }
     }
-    return firstOrNull()
+    val systemLanguage = pickLanguage(map { it.language })
+    return firstOrNull { it.language == systemLanguage } ?: firstOrNull()
 }
 
 private fun ImageData.toModel(): Any? = when (this) {

@@ -81,6 +81,7 @@ class AuthManager(private val context: Context) {
         private val KEY_ANILIBRIA_NICKNAME = stringPreferencesKey("ani_nickname")
         private val KEY_ANILIBRIA_TOKEN = stringPreferencesKey("ani_token")
         private val KEY_ANILIBRIA_COOKIES = stringPreferencesKey("ani_cookies")
+        private val KEY_LISTENBRAINZ_TOKEN = stringPreferencesKey("listenbrainz_token")
     }
 
     val authStateFlow: Flow<AuthState> = context.dataStore.data.map { prefs ->
@@ -127,6 +128,22 @@ class AuthManager(private val context: Context) {
             prefs.remove(KEY_ANILIBRIA_COOKIES)
             prefs.remove(KEY_ANILIBRIA_NICKNAME)
             prefs.remove(KEY_ANILIBRIA_AVATAR)
+        }
+    }
+
+    val hasListenBrainzToken: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        !preferences[KEY_LISTENBRAINZ_TOKEN].isNullOrBlank()
+    }
+
+    suspend fun getListenBrainzToken(): String? = context.dataStore.data.first()[KEY_LISTENBRAINZ_TOKEN]
+        ?.let { cryptoManager.decrypt(it) }
+        ?.takeIf { it.isNotBlank() }
+
+    /** Пустая строка удаляет токен */
+    suspend fun saveListenBrainzToken(token: String) {
+        context.dataStore.edit { prefs ->
+            if (token.isBlank()) prefs.remove(KEY_LISTENBRAINZ_TOKEN)
+            else prefs[KEY_LISTENBRAINZ_TOKEN] = cryptoManager.encrypt(token.trim())
         }
     }
 }

@@ -6,6 +6,7 @@ import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
+import com.example.garden.musicplayer.ArtistRef
 import kotlinx.coroutines.flow.Flow
 
 interface ObjectRepository {
@@ -21,6 +22,8 @@ interface ObjectRepository {
     suspend fun getMaxChildPosition(parentId: Long?) : Int?
     suspend fun deleteObject(id: Long, parentId: Long?, position: Int, author: String? = null)
     suspend fun getById(id: Long) : ObjectEntity?
+    /** Сама строка, без подстановки оригинала: для изменения через [justUpsertObject] */
+    suspend fun getRawById(id: Long) : ObjectEntity?
     fun getByIdAsFlow(id: Long) : Flow<ObjectEntity?>
     suspend fun updateCardsPositions(cards: List<ObjectData.Card>)
     suspend fun updateCarouselsPosition(carousels: List<ObjectData.Carousel>)
@@ -31,4 +34,12 @@ interface ObjectRepository {
     suspend fun justUpsertObject(entity: ObjectEntity): Long
     suspend fun getCardByAniLibriaCardId(anilibriaCardId: Long): ObjectEntity?
     suspend fun getCardByMangaDexCardId(mangaDexCardId: String): ObjectEntity?
+    suspend fun getByExternalId(externalId: String, elementType: ElementType): ObjectEntity?
+    suspend fun getByExternalIds(externalIds: List<String>, elementType: ElementType): List<ObjectEntity>
+    /** Порядок такой же, как в [ids]; удалённых карточек в ответе нет */
+    suspend fun getCardsByIds(ids: List<Long>): List<ObjectData.Card>
+    /** Карточки, у которых среди авторов есть артист с таким MBID или именем */
+    suspend fun getCardsByArtist(artist: ArtistRef, elementType: ElementType): List<ObjectData.Card>
+    suspend fun getCardsByElementType(elementType: ElementType): List<ObjectData.Card>
+    suspend fun findArtist(artist: ArtistRef): ObjectData.Card.Artist?
 }

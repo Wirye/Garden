@@ -8,26 +8,35 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.example.garden.database.entities.ImageData
+import androidx.paging.cachedIn
+import com.example.garden.App
+import com.example.garden.R
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
+import com.example.garden.musicplayer.ArtistRef
 import com.example.garden.musicplayer.MusicDisplayMode
 import com.example.garden.musicplayer.MusicPlaybackService
 import com.example.garden.musicplayer.MusicPlayerState
-import com.example.garden.musicplayer.MusicTrackResolver
-import com.example.garden.musicplayer.parseArtistRef
+import com.example.garden.musicplayer.createMusicMediaSourceFactory
+import com.example.garden.musicplayer.videoUri
+import com.example.garden.repository.queue.PlayableResult
+import com.example.garden.repository.queue.QueueEntry
+import com.example.garden.repository.queue.QueueSource
 import com.example.garden.ui.screens.musicplayer.MusicVideoSync
+import com.example.garden.utils.isLocalId
+import com.example.garden.utils.matching.isSameAs
+import com.example.garden.utils.toLongId
+import com.example.garden.utils.videoLink
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,22 +45,39 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.core.content.edit
 import com.example.garden.ui.screens.musicplayer.PlayerQueueState
 
 private const val POSITION_POLL_MS = 250L
-private const val RESTART_THRESHOLD_MS = 3_000L // «предыдущий» после 3 с трека — в начало, как в YT Music
+
+/** Сколько треков проверять по кнопке «Играть»: ссылки в MusicBrainz ищутся не чаще раза в секунду */
+private const val MAX_PLAYABLE_PROBES = 10
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as App
+    private val queueRepository = app.queueRepository
 
     private val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
 
-    /** Подставится вместе с очередью из БД; пока карточки берутся из кэша play(). */
-    var trackResolver: MusicTrackResolver? = null
+    /** Карточки очереди по id строки (mediaId). Обновляются вместе с БД. */
+    private var cards: Map<String, ObjectData.Card.Music> = emptyMap()
 
-    private val cards = HashMap<String, ObjectData.Card.Music>()
+    /** Поиск того, что играть, для последнего нажатия */
+    private var startJob: Job? = null
+
+    /** Трек, который запустили, но очередь с ним ещё не дошла до плеера */
+    private var startingTrack: ObjectData.Card.Music? = null
+
+    /** Тексты и клипы, найденные для треков, у которых нет своих. Ключ - externalId или id карточки */
+    private val foundLyrics = HashMap<String, String>()
+    private val foundVideos = HashMap<String, LinkData>()
+    private var enrichJob: Job? = null
+    private var enrichedKey: String? = null
+
     private val pending = mutableListOf<(MediaController) -> Unit>()
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -65,11 +91,18 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var videoVisible = false
     private var videoSync: MusicVideoSync? = null
     private var videoSyncUri: Uri? = null
+    private val mediaSourceFactory by lazy { createMusicMediaSourceFactory(application, app.streamRepository) }
 
     private val _videoPlayer = MutableStateFlow<ExoPlayer?>(null)
     val videoPlayer: StateFlow<ExoPlayer?> = _videoPlayer.asStateFlow()
 
-    val queue = PlayerQueueState()
+    val queue = PlayerQueueState(queueRepository.getPaging().cachedIn(viewModelScope)).apply {
+        onItemClick = ::jumpTo
+        onMoveFinished = { from, to ->
+            items.getOrNull(to)?.let { viewModelScope.launch { queueRepository.move(it.id, to) } }
+        }
+        onReachedEnd = { queueRepository.loadMore() }
+    }
 
     /** Позиция отдельным потоком — чтобы тик 4 раза в секунду перерисовывал только прогресс-бар/текст. */
     val positionMs: StateFlow<Long> = flow {
@@ -89,7 +122,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     val artworkZoomed: Boolean get() = _artworkZoomed
 
     init {
-        val app = getApplication<Application>()
         val token = SessionToken(app, ComponentName(app, MusicPlaybackService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         controllerFuture = future
@@ -100,6 +132,16 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             publish(c)
             pending.toList().also { pending.clear() }.forEach { it(c) }
         }, ContextCompat.getMainExecutor(app))
+
+        viewModelScope.launch {
+            queueRepository.entries.collect { entries ->
+                cards = entries.associate { it.id.toString() to it.card }
+                controller?.let(::publish)
+            }
+        }
+        viewModelScope.launch {
+            queueRepository.currentId.collect { queue.currentKey = it }
+        }
     }
 
     // ───────── команды ─────────
@@ -123,7 +165,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private fun updateVideo() {
         val audio = controller
         val s = _state.value
-        val uri = (s.track?.horizontalVideo as? LinkData.Device)?.path?.let(::deviceUri)
+        val uri = s.track?.videoUri()
         val want = videoVisible && audio != null && uri != null && s.displayMode == MusicDisplayMode.Video
         if (!want) {
             releaseVideo()
@@ -131,7 +173,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (videoSync != null && videoSyncUri == uri) return
         releaseVideo()
-        videoSync = MusicVideoSync(getApplication(), audio, uri).also { it.start(viewModelScope) }
+        videoSync = MusicVideoSync(getApplication(), audio, uri, mediaSourceFactory).also { it.start(viewModelScope) }
         videoSyncUri = uri
         _videoPlayer.value = videoSync?.player
     }
@@ -144,26 +186,75 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     /**
-     * Запускает трек. Тот же трек уже в плеере — не перезапускает, а продолжает.
-     * startPositionMs / playWhenReady нужны для восстановления состояния без автозапуска.
+     * Запустить первую из [candidates], которую можно проиграть. Очередь строится заново, что именно в неё встанет,
+     * решает [source]. Если играть нечего, об этом скажет сообщение, а то, что играет сейчас, не прервётся.
      */
-    fun play(card: ObjectData.Card.Music, startPositionMs: Long = 0L, playWhenReady: Boolean = true) {
-        cards[card.id] = card
-        val item = card.toMediaItem()
-        if (item == null) {
-            _state.value = MusicPlayerState(track = card, hasError = true)
-            return
+    fun playFirst(
+        candidates: List<ObjectData.Card.Music>,
+        source: (ObjectData.Card.Music) -> QueueSource,
+        onStarted: (ObjectData.Card.Music) -> Unit
+    ) {
+        startJob?.cancel()
+        startJob = viewModelScope.launch {
+            val card = findPlayable(candidates) ?: return@launch
+            play(card, source(card))
+            onStarted(card)
         }
-        whenConnected { c ->
-            if (c.currentMediaItem?.mediaId == card.id) {
-                if (c.playbackState == Player.STATE_ENDED) c.seekTo(0L)
-                if (playWhenReady) c.play()
-            } else {
-                c.setMediaItem(item, startPositionMs)
-                c.prepare()
-                c.playWhenReady = playWhenReady
+    }
+
+    fun playRadio(artist: ArtistRef, onStarted: (ObjectData.Card.Music) -> Unit) {
+        startJob?.cancel()
+        startJob = viewModelScope.launch {
+            val card = queueRepository.findRadioTrack(artist)
+            if (card == null) {
+                app.messages.show(R.string.musicErrorNoRadio)
+                return@launch
             }
-            publish(c)
+            play(card, QueueSource.ArtistRadio(artist))
+            onStarted(card)
+        }
+    }
+
+    private suspend fun findPlayable(candidates: List<ObjectData.Card.Music>): ObjectData.Card.Music? {
+        candidates.take(MAX_PLAYABLE_PROBES).forEach { candidate ->
+            when (val result = queueRepository.resolvePlayable(candidate)) {
+                is PlayableResult.Success -> return result.card
+                PlayableResult.NoLink -> Unit
+                PlayableResult.NetworkError -> {
+                    app.messages.show(R.string.musicErrorNoNetwork)
+                    return null
+                }
+            }
+        }
+        app.messages.show(R.string.musicErrorNoLink)
+        return null
+    }
+
+    /**
+     * Запустить трек не из очереди: она строится заново, что именно в неё встанет, решает [source].
+     * [card] должна быть проверена: см. [findPlayable].
+     */
+    private fun play(card: ObjectData.Card.Music, source: QueueSource) {
+        startingTrack = card
+        _state.value = MusicPlayerState(track = card, isBuffering = true)
+        // очередь загружает сервис: команда имеет смысл, только когда он уже создан
+        whenConnected { viewModelScope.launch { queueRepository.start(card, source) } }
+    }
+
+    fun playNext(card: ObjectData.Card.Music) {
+        viewModelScope.launch {
+            val playable = findPlayable(listOf(card)) ?: return@launch
+            queueRepository.playNext(playable)
+            app.messages.show(R.string.musicWillPlayNext)
+        }
+    }
+
+    /** Нажатие внутри очереди только переключает текущий трек. */
+    private fun jumpTo(entry: QueueEntry) = whenConnected { c ->
+        val index = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == entry.id.toString() }
+        if (index != null) {
+            c.seekToDefaultPosition(index)
+            c.play()
         }
     }
 
@@ -179,10 +270,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun skipNext() = whenConnected { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
 
-    fun skipPrevious() = whenConnected { c ->
-        if (c.currentPosition > RESTART_THRESHOLD_MS || !c.hasPreviousMediaItem()) c.seekTo(0L)
-        else c.seekToPreviousMediaItem()
-    }
+    /** После 3 с трека возвращает в начало, как в YT Music: это умеет сам плеер. */
+    fun skipPrevious() = whenConnected { it.seekToPrevious() }
 
     fun toggleRepeat() = whenConnected {
         it.repeatMode =
@@ -193,6 +282,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun close() = whenConnected { c ->
         c.stop()
         c.clearMediaItems()
+        viewModelScope.launch { queueRepository.clear() }
         _state.value = MusicPlayerState(repeatOne = c.repeatMode == Player.REPEAT_MODE_ONE)
         updateVideo()
     }
@@ -206,13 +296,15 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun publish(p: Player) {
         val id = p.currentMediaItem?.mediaId?.takeIf { it.isNotEmpty() }
-        val track = id?.let { cards[it] }
-        if (id != null && track == null) resolveMissing(id)
-        val hasVideo = track?.horizontalVideo is LinkData.Device
+        val current = id?.let { cards[it] }
+        // пока новая очередь не дошла до плеера, в нём ещё прежний трек
+        if (current != null && startingTrack?.isSameAs(current) == true) startingTrack = null
+        val track = (startingTrack ?: current)?.enriched()
+        val hasVideo = track?.videoLink() != null
         _state.value = MusicPlayerState(
             track = track,
             isPlaying = p.isPlaying,
-            isBuffering = p.playbackState == Player.STATE_BUFFERING,
+            isBuffering = startingTrack != null || p.playbackState == Player.STATE_BUFFERING,
             durationMs = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L,
             repeatOne = p.repeatMode == Player.REPEAT_MODE_ONE,
             hasPrevious = p.hasPreviousMediaItem(),
@@ -221,14 +313,44 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             displayMode = if (hasVideo) selectedMode else MusicDisplayMode.Audio,
         )
         updateVideo()
+        if (current != null && startingTrack == null) enrich(current, _state.value.durationMs)
     }
 
-    private fun resolveMissing(id: String) {
-        val resolver = trackResolver ?: return
-        viewModelScope.launch {
-            resolver.resolve(id)?.let { card ->
-                cards[id] = card
-                controller?.let(::publish)
+    private val ObjectData.Card.Music.enrichKey: String get() = externalId ?: id
+
+    /** Карточка вместе с найденными для неё текстом и клипом. Своё у карточки всегда главнее. */
+    private fun ObjectData.Card.Music.enriched(): ObjectData.Card.Music = copy(
+        lyrics = lyrics?.takeIf { it.isNotBlank() } ?: foundLyrics[enrichKey],
+        horizontalVideo = horizontalVideo ?: foundVideos[enrichKey]
+    )
+
+    /** Полная проверка играющего трека: пара в MusicBrainz, клип и текст. Один раз, когда известна длительность. */
+    private fun enrich(card: ObjectData.Card.Music, durationMs: Long) {
+        if (durationMs <= 0L || enrichedKey == card.id) return
+        enrichedKey = card.id
+        enrichJob?.cancel()
+        enrichJob = viewModelScope.launch(Dispatchers.Default) {
+            launch {
+                if (!card.lyrics.isNullOrBlank()) return@launch
+                val lyrics = app.lyricsRepository.findLyrics(card, durationMs) ?: return@launch
+                withContext(Dispatchers.Main) {
+                    foundLyrics[card.enrichKey] = lyrics
+                    controller?.let(::publish)
+                }
+            }
+            launch {
+                val externalId = card.externalId
+                    ?: (if (card.id.isLocalId()) app.matchingRepository.match(card.id.toLongId()) else null)
+                    ?: return@launch
+                if (card.videoLink() != null) return@launch
+                val url = app.musicWebRepository.findYouTubeUrl(externalId).getOrNull() ?: return@launch
+                withContext(Dispatchers.Main) {
+                    // после сопоставления у локальной карточки появился externalId, поэтому ключа два
+                    foundVideos[card.enrichKey] = LinkData.Url(url)
+                    foundVideos[externalId] = LinkData.Url(url)
+                    foundLyrics[card.enrichKey]?.let { foundLyrics[externalId] = it }
+                    controller?.let(::publish)
+                }
             }
         }
     }
@@ -241,37 +363,3 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
     }
 }
-
-// ───────── карточка → MediaItem ─────────
-
-private fun ObjectData.Card.Music.toMediaItem(): MediaItem? {
-    // Пока только локальные файлы. Web-источники (MusicBrainz и т.п.) добавим отдельным этапом.
-    val uri = (song as? LinkData.Device)?.path?.let(::deviceUri) ?: return null
-
-    val artist = authors.map { parseArtistRef(it).name }
-        .ifEmpty { listOf(parseArtistRef(author).name) }
-        .filter { it.isNotBlank() }
-        .joinToString(", ")
-
-    val metadata = MediaMetadata.Builder()
-        .setTitle(name)
-        .setArtist(artist)
-        .setArtworkUri(image.toUriOrNull())
-        .setIsPlayable(true)
-        .build()
-
-    return MediaItem.Builder()
-        .setMediaId(id)
-        .setUri(uri)
-        .setMediaMetadata(metadata)
-        .build()
-}
-
-private fun ImageData.toUriOrNull(): Uri? = when (this) {
-    is ImageData.Device -> deviceUri(path)
-    is ImageData.Url -> url.toUri()
-    is ImageData.Resource -> null
-}
-
-private fun deviceUri(path: String): Uri =
-    if (path.startsWith("/")) Uri.fromFile(java.io.File(path)) else path.toUri()

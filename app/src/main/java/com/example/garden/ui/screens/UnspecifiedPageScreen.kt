@@ -46,7 +46,9 @@ import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.LayoutType
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.SizeType
+import com.example.garden.musicplayer.artistNames
 import com.example.garden.ui.components.Card
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.CloseButton
 import com.example.garden.ui.components.DropDownMenuWithBlur
 import com.example.garden.ui.components.HelpDialog
@@ -71,6 +73,7 @@ fun UnspecifiedPageScreen(
     layer: Layer.UnspecifiedPage,
     closeLayer: () -> Unit,
     onClickCard: (ObjectData.Card) -> Unit,
+    getCardActions: (ObjectData.Card) -> List<CardExtraAction>,
     openEditCardPage: (ObjectData.Card) -> Unit,
     deleteCard: (String) -> Unit,
     openCreateCardPage: () -> Unit
@@ -178,7 +181,7 @@ fun UnspecifiedPageScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             name = item.name,
-                            authors = if (item is ObjectData.Card.Music) item.authors else listOf(item.author),
+                            authors = item.artistNames(),
                             isAnimeCard = item is ObjectData.Card.Anime,
                             image = item.image,
                             aspectRatio = elType.getAspectRatio(),
@@ -191,6 +194,7 @@ fun UnspecifiedPageScreen(
                             isAuthorExists = elType != ElementType.ArtistCard,
                             isSupportEditing = true,
                             isSupportDeleting = true,
+                            extraActions = getCardActions(item),
                             onClick = { onClickCard(item) },
                             onEdit = { openEditCardPage(item) },
                             onDelete = { deleteCard(item.id) }
