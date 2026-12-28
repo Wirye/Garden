@@ -118,4 +118,6 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.ima)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.media3.session)
+    implementation(libs.listenBrainz.kt)
+    implementation(libs.youtubedl.android)
 }

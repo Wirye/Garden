@@ -1,5 +1,6 @@
 package com.example.garden.ui.screens
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -163,31 +164,49 @@ fun GlobalSearch(
 
         val mangaDexSearchCarouselName = stringResource(R.string.MangaDex)
 
-        val musicSearch = remember {
-            mutableStateOf<List<ObjectEntity>>(emptyList())
+        val musicSearchState =
+            searchViewModel.musicBrainzSearchFlow.collectAsStateWithLifecycle(initialValue = ListSearchState.Loading)
+
+        val musicSearch = remember(musicSearchState.value) {
+            if ((musicSearchState.value is ListSearchState.Success)) {
+                (musicSearchState.value as ListSearchState.Success).items
+            } else {
+                emptyList()
+            }
         }
 
-        val musicSearchCarouselName = stringResource(R.string.Music)
+        LaunchedEffect(musicSearchState.value) {
+            Log.e("SDADAS", "${musicSearchState.value}")
+        }
+
+        val musicSearchCarouselName = stringResource(R.string.MusicBrainz)
+
+        val isGlobalLoading = searchState.text.trim().length >= 3 && (
+            localBDSearchState.value is ListSearchState.Loading ||
+            aniLibertySearchState.value is ListSearchState.Loading ||
+            mangaDexSearchState.value is ListSearchState.Loading ||
+            musicSearchState.value is ListSearchState.Loading
+        )
 
         val order = remember(
             localBDSearch,
             aniLibertySearch,
-            musicSearch.value,
+            musicSearch,
             mangaDexSearch
         ) {
             listOf(
                 Pair(localBDSearch, localBDSearchCarouselName),
                 Pair(aniLibertySearch, aniLibertySearchCarouselName),
-                Pair(musicSearch.value, musicSearchCarouselName),
+                Pair(musicSearch, musicSearchCarouselName),
                 Pair(mangaDexSearch, mangaDexSearchCarouselName)
             ).sortedByDescending { it.first.size }
         }
 
         var offers by remember { mutableStateOf(emptyList<RecentQueriesEntity>()) }
 
-        LaunchedEffect(localBDSearch, aniLibertySearch, musicSearch.value) {
+        LaunchedEffect(localBDSearch, aniLibertySearch, musicSearch, mangaDexSearch) {
             val query = searchState.text.toString()
-            val rawList = localBDSearch + aniLibertySearch + musicSearch.value
+            val rawList = localBDSearch + aniLibertySearch + musicSearch + mangaDexSearch
 
             val res = withContext(Dispatchers.IO) {
                 searchInList(
@@ -431,7 +450,18 @@ fun GlobalSearch(
                         }
                     }
                 } else {
-                    if (localBDSearchState.value is ListSearchState.Empty && aniLibertySearchState.value is ListSearchState.Empty) {
+                    if (isGlobalLoading) {
+                        item("loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(250.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ShapesLoadingIndicator()
+                            }
+                        }
+                    } else if (localBDSearch.isEmpty() && aniLibertySearch.isEmpty() && mangaDexSearch.isEmpty() && musicSearch.isEmpty()) {
                         item("noResults") {
                             Text(
                                 modifier = Modifier
@@ -445,22 +475,23 @@ fun GlobalSearch(
                         }
                     } else {
                         items(
-                            count = 3
+                            count = order.size
                         ) { index ->
                             val item = order[index]
-                            SearchSelection(
-                                name = item.second,
-                                cards = item.first,
-                                onClick = onCardClick,
-                                isLoading = (item.second == aniLibertySearchCarouselName && aniLibertySearchState.value is ListSearchState.Loading) ||
-                                        (item.second == localBDSearchCarouselName && localBDSearchState.value is ListSearchState.Loading)
-                            )
+                            if (item.first.isNotEmpty()) {
+                                SearchSelection(
+                                    name = item.second,
+                                    cards = item.first,
+                                    onClick = onCardClick,
+                                    isLoading = false
+                                )
 
-                            Spacer(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(MaterialTheme.spacing.extraLarge)
-                            )
+                                Spacer(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(MaterialTheme.spacing.extraLarge)
+                                )
+                            }
                         }
                     }
                 }

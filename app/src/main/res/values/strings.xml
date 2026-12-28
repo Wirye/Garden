@@ -337,4 +337,86 @@
     <string name="lyricsPlain">Обычный</string>
     <string name="lyricsChooseType">Какой текст вставить?</string>
     <string name="lyricsChooseTypeMessage">Для «%1$s» есть текст с таймкодами и обычный.</string>
+    <string name="MusicBrainz">MusicBrarinz</string>
+    <!-- Системные карусели -->
+    <string name="collectionLatest">Недавнее</string>
+    <string name="collectionFavourites">Избранное</string>
+    <string name="collectionSpeedDial">Быстрый доступ</string>
+    <string name="collectionArtistsForYou">Исполнители для вас</string>
+
+    <!-- Меню карточек -->
+    <string name="playNext">Играть следующим</string>
+    <string name="wrongMatch">Это не тот</string>
+    <string name="removeFromList">Убрать из списка</string>
+    <string name="unlink">Убрать связь</string>
+
+    <!-- Поиск и страницы артиста, альбома и плейлиста -->
+    <string name="searchTracks">Треки</string>
+    <string name="searchArtists">Исполнители</string>
+    <string name="searchAlbums">Альбомы</string>
+    <string name="searchPlaylists">Плейлисты</string>
+    <string name="watchAll">Смотреть все</string>
+    <string name="topTracks">Топ треков</string>
+    <string name="singlesAndEp">Синглы и EP</string>
+    <string name="playlist">Плейлист</string>
+    <string name="albumTypeAlbum">Альбом</string>
+    <string name="albumTypeSingle">Сингл</string>
+    <string name="albumTypeEp">EP</string>
+    <string name="play">Играть</string>
+    <string name="radio">Радио</string>
+    <string name="textWithDot">%1$s • %2$s</string>
+    <string name="loadErrorRetry">Не удалось загрузить. Повторить</string>
+    <plurals name="tracksCount">
+        <item quantity="one">%d трек</item>
+        <item quantity="few">%d трека</item>
+        <item quantity="many">%d треков</item>
+        <item quantity="other">%d трека</item>
+    </plurals>
+    <plurals name="cardsCount">
+        <item quantity="one">%d карточка</item>
+        <item quantity="few">%d карточки</item>
+        <item quantity="many">%d карточек</item>
+        <item quantity="other">%d карточки</item>
+    </plurals>
+    <plurals name="hoursCount">
+        <item quantity="one">%d час</item>
+        <item quantity="few">%d часа</item>
+        <item quantity="many">%d часов</item>
+        <item quantity="other">%d часа</item>
+    </plurals>
+    <plurals name="minutesCount">
+        <item quantity="one">%d минута</item>
+        <item quantity="few">%d минуты</item>
+        <item quantity="many">%d минут</item>
+        <item quantity="other">%d минуты</item>
+    </plurals>
+
+    <!-- Редактор карточки трека -->
+    <string name="youTubeTrackLink">Ссылка на трек (YouTube)</string>
+    <string name="youTubeVideoLink">Ссылка на клип (YouTube)</string>
+    <string name="youTubeLinkInvalid">Нужна ссылка на видео YouTube</string>
+    <string name="youTubeLinkReplacesFile">Выбран файл. Ссылка его заменит</string>
+
+    <!-- Плеер -->
+    <string name="musicErrorNoNetwork">Нет подключения к интернету</string>
+    <string name="musicErrorStream">Не удалось получить трек с YouTube. Попробуйте обновить yt-dlp в настройках</string>
+    <string name="musicErrorFile">Не удалось открыть файл трека</string>
+    <string name="musicErrorNoLink">У этого трека нет ни файла, ни ссылки на YouTube</string>
+    <string name="musicErrorNoRadio">Не нашлось треков, которые можно проиграть</string>
+    <string name="musicWillPlayNext">Трек будет следующим</string>
+
+    <!-- Настройки музыки -->
+    <string name="settingsLyricsPriority">Какой текст искать первым</string>
+    <string name="settingsListenBrainzToken">Токен ListenBrainz</string>
+    <string name="settingsListenBrainzTokenHint">Необязательно. С ним треки и альбомы артистов сортируются по популярности. Токен есть на странице listenbrainz.org/settings</string>
+    <string name="settingsListenBrainzTokenSaved">Токен сохранён</string>
+    <string name="settingsYtDlp">yt-dlp</string>
+    <string name="settingsYtDlpHint">Получает звук и клипы с YouTube. Если они перестали играть, обновите его</string>
+    <string name="settingsYtDlpVersion">Версия: %1$s</string>
+    <string name="settingsYtDlpUpdate">Обновить</string>
+    <string name="settingsYtDlpUpdated">yt-dlp обновлён</string>
+    <string name="settingsYtDlpLatest">Уже установлена последняя версия</string>
+    <string name="settingsYtDlpError">Не удалось обновить yt-dlp. Проверьте интернет</string>
+    <string name="listenBrainzTokenNeeded">ListenBrainz не принял запрос без токена. Добавьте его в настройках, чтобы видеть популярное</string>
+
 </resources>
