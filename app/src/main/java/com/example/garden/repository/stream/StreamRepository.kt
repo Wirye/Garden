@@ -24,7 +24,7 @@ sealed class StreamException(message: String, cause: Throwable? = null) : IOExce
     /** yt-dlp не запускается на этом устройстве или в этой сборке: сеть ни при чём */
     class Engine(details: String?, cause: Throwable? = null) : StreamException(details.orEmpty(), cause)
 
-    /** «Sign in to confirm you’re not a bot»: YouTube не отдаёт видео без входа. Повторять бесполезно */
+    /** «Sign in to confirm you’re not a bot»: YouTube не отдаёт видео без входа. Иногда проходит само */
     class SignInRequired(cause: Throwable? = null) : StreamException("YouTube просит войти в аккаунт", cause)
 
     /** Видео удалено, закрыто, либо yt-dlp устарел */

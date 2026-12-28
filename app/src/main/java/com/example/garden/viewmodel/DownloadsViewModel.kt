@@ -43,13 +43,6 @@ sealed interface DownloadDialog {
         val options: List<TranslationOption>
     ) : DownloadDialog
 
-    /** У части треков ссылок не нашлось: их можно вписать или пропустить */
-    data class FillLinks(
-        val card: ObjectData.Card,
-        val found: List<TrackToDownload>,
-        val missing: List<TrackToDownload>
-    ) : DownloadDialog
-
     data class Confirm(
         val card: ObjectData.Card,
         val requests: List<DownloadRequest>
@@ -89,12 +82,8 @@ class DownloadsViewModel(
 
             is ObjectData.Card.Manga -> prepare { chooseTranslation(card, planner.getChapters(card).getOrThrow()) }
 
-            is ObjectData.Card.Music -> prepare {
-                val track = planner.findLink(card).getOrThrow()
-                if (track.link is LinkData.Device) nothingToDownload() else fillLinks(card, listOf(track))
-            }
-
-            is ObjectData.Card.Album -> prepare { fillLinks(card, planner.getTracks(card).getOrThrow()) }
+            is ObjectData.Card.Music -> downloadTracks(card) { listOf(planner.findLink(card).getOrThrow()) }
+            is ObjectData.Card.Album -> downloadTracks(card) { planner.getTracks(card).getOrThrow() }
             is ObjectData.Card.Artist, is ObjectData.Card.Playlist -> Unit
         }
     }
@@ -148,19 +137,34 @@ class DownloadsViewModel(
         }
     }
 
-    private fun fillLinks(card: ObjectData.Card, tracks: List<TrackToDownload>) {
-        val (found, missing) = tracks.partition { it.link != null }
-        if (missing.isEmpty()) confirmOrNothing(card, found.toRequests(card), isWhole = card is ObjectData.Card.Album)
-        else _dialog.value = DownloadDialog.FillLinks(card, found, missing)
+    /** Музыка скачивается без вопросов. Треки без ссылки тоже попадают в загрузки и ждут её там. */
+    private fun downloadTracks(card: ObjectData.Card, getTracks: suspend () -> List<TrackToDownload>) {
+        messages.show(R.string.downloadPreparing)
+        applicationScope.launch {
+            val tracks = try {
+                getTracks().filter { it.link !is LinkData.Device }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                messages.show(R.string.musicErrorNoNetwork)
+                return@launch
+            }
+            val requests = tracks.map { track ->
+                DownloadRequest(
+                    link = track.link ?: LinkData.None,
+                    target = if (card is ObjectData.Card.Music) DownloadTarget.Track
+                    else DownloadTarget.AlbumTrack(track.card)
+                )
+            }
+            if (requests.isEmpty()) messages.show(R.string.downloadNothing) else enqueue(card, requests)
+        }
     }
 
-    private fun List<TrackToDownload>.toRequests(card: ObjectData.Card): List<DownloadRequest> = mapNotNull { track ->
-        val link = track.link ?: return@mapNotNull null
-        DownloadRequest(
-            link = link,
-            target = if (card is ObjectData.Card.Music) DownloadTarget.Track
-            else DownloadTarget.AlbumTrack(track.card.copy(song = link))
-        )
+    private suspend fun enqueue(card: ObjectData.Card, requests: List<DownloadRequest>) {
+        val cardId = savedCardsRepository.save(card)
+        repository.enqueue(cardId, card.getElementType(), card.name, requests)
+        val isLinkNeeded = requests.any { it.link is LinkData.None }
+        messages.show(if (isLinkNeeded) R.string.downloadNeedsLinks else R.string.downloadAdded)
     }
 
     // ───────────────────────────── ответы ─────────────────────────────
@@ -170,14 +174,6 @@ class DownloadsViewModel(
         confirmOrNothing(dialog.card, dialog.chapters.toDownloadRequests(option), isWhole = dialog.chapters.size > 1)
         // подтверждать нечего, и загрузка уже началась
         if (_dialog.value === dialog) _dialog.value = null
-    }
-
-    /** @param links по id карточки трека; трек без ссылки не скачивается */
-    fun onLinksFilled(links: Map<String, LinkData>) {
-        val dialog = _dialog.value as? DownloadDialog.FillLinks ?: return
-        val filled = dialog.missing.mapNotNull { track -> links[track.card.id]?.let { track.copy(link = it) } }
-        val requests = (dialog.found + filled).toRequests(dialog.card)
-        if (requests.isEmpty()) nothingToDownload() else _dialog.value = DownloadDialog.Confirm(dialog.card, requests)
     }
 
     fun onConfirmed() {
@@ -192,11 +188,7 @@ class DownloadsViewModel(
     }
 
     private fun start(dialog: DownloadDialog.Confirm) {
-        applicationScope.launch {
-            val cardId = savedCardsRepository.save(dialog.card)
-            repository.enqueue(cardId, dialog.card.getElementType(), dialog.card.name, dialog.requests)
-            messages.show(R.string.downloadAdded)
-        }
+        applicationScope.launch { enqueue(dialog.card, dialog.requests) }
     }
 
     // ───────────────────────────── сохранение без скачивания ─────────────────────────────
@@ -220,5 +212,9 @@ class DownloadsViewModel(
 
     fun retry(id: Long) {
         applicationScope.launch { repository.retry(id) }
+    }
+
+    fun setLink(id: Long, link: LinkData) {
+        applicationScope.launch { repository.setLink(id, link) }
     }
 }

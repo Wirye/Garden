@@ -7,7 +7,7 @@ import com.example.garden.database.entities.LinkData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
-/** Что скачать и куда это записать */
+/** Что скачать и куда это записать. Без ссылки ([LinkData.None]) загрузка ждёт, пока её впишут */
 data class DownloadRequest(val link: LinkData, val target: DownloadTarget)
 
 sealed interface DownloadResult {
@@ -35,6 +35,9 @@ interface DownloadRepository {
 
     /** Ещё раз попробовать то, что не скачалось */
     suspend fun retry(id: Long)
+
+    /** Вписали ссылку на YouTube или заменили ту, что не скачалась */
+    suspend fun setLink(id: Long, link: LinkData)
 
     /** Карточку удалили или изменили: убрать её загрузки и файлы, которые больше никому не нужны */
     suspend fun cleanUp()

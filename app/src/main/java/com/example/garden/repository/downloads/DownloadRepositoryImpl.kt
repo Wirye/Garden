@@ -5,6 +5,7 @@ import com.example.garden.database.dao.DownloadDao
 import com.example.garden.database.entities.DownloadEntity
 import com.example.garden.database.entities.DownloadState
 import com.example.garden.database.entities.ElementType
+import com.example.garden.database.entities.LinkData
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.stream.StreamException
 import kotlinx.coroutines.CancellationException
@@ -53,7 +54,8 @@ class DownloadRepositoryImpl(
                     elementType = elementType,
                     link = it.link,
                     target = it.target,
-                    title = title
+                    title = title,
+                    state = if (it.link is LinkData.None) DownloadState.NeedsLink else DownloadState.Queued
                 )
             }
         )
@@ -73,6 +75,13 @@ class DownloadRepositoryImpl(
 
     override suspend fun retry(id: Long) {
         dao.updateState(id, DownloadState.Queued)
+        startWorker()
+    }
+
+    override suspend fun setLink(id: Long, link: LinkData) {
+        // недокачанный файл был от прежней ссылки
+        files.deleteTemp(id)
+        dao.updateLink(id, link, DownloadState.Queued)
         startWorker()
     }
 

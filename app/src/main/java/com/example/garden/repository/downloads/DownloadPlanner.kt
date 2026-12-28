@@ -17,7 +17,7 @@ import com.github.wirye.mangaDexKt.MangaDexClient
 /** Перевод на выбор: язык и команда. Без команды подходит любая */
 data class TranslationOption(val language: String, val group: String?, val chaptersCount: Int)
 
-/** @param link null, если ссылку не нашли и её нужно спросить */
+/** @param link null, если ссылку не нашли */
 data class TrackToDownload(val card: ObjectData.Card.Music, val link: LinkData?)
 
 /** Скачать можно всё, кроме того, что уже лежит на устройстве. */

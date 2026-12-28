@@ -1,7 +1,6 @@
 package com.example.garden.musicplayer
 
 import com.example.garden.database.entities.ObjectData
-import com.example.garden.utils.videoLink
 
 enum class MusicDisplayMode { Audio, Video }
 
@@ -15,7 +14,8 @@ data class MusicPlayerState(
     val hasNext: Boolean = false,
     val hasError: Boolean = false,
     val displayMode: MusicDisplayMode = MusicDisplayMode.Audio,
+    /** По ссылке трека действительно есть видео: у YouTube это становится известно не сразу */
+    val hasVideo: Boolean = false,
 ) {
-    val hasVideo: Boolean get() = track?.videoLink() != null
     val hasLyrics: Boolean get() = !track?.lyrics.isNullOrBlank()
 }

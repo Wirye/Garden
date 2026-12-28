@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import com.example.garden.database.entities.DownloadEntity
 import com.example.garden.database.entities.DownloadState
+import com.example.garden.database.entities.LinkData
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -25,18 +26,22 @@ interface DownloadDao {
     @Insert
     suspend fun insertAll(downloads: List<DownloadEntity>)
 
-    /** То, что уже скачивается для этой карточки, второй раз не добавляется; неудачное заменяется */
+    /** То, что уже скачивается для этой карточки, второй раз не добавляется; неудачное и ждущее ссылку заменяется */
     @Transaction
     suspend fun enqueue(cardId: Long, downloads: List<DownloadEntity>) {
-        val (failed, active) = getByCard(cardId).partition { it.state == DownloadState.Failed }
-        val links = downloads.map { it.link }.toSet()
-        failed.filter { it.link in links }.forEach { delete(it.id) }
-        val activeLinks = active.map { it.link }.toSet()
-        insertAll(downloads.filter { it.link !in activeLinks }.distinctBy { it.link })
+        val (waiting, active) = getByCard(cardId)
+            .partition { it.state == DownloadState.Failed || it.state == DownloadState.NeedsLink }
+        val keys = downloads.map { it.itemKey }.toSet()
+        waiting.filter { it.itemKey in keys }.forEach { delete(it.id) }
+        val activeKeys = active.map { it.itemKey }.toSet()
+        insertAll(downloads.filter { it.itemKey !in activeKeys }.distinctBy { it.itemKey })
     }
 
     @Query("UPDATE downloads SET state = :state, error = :error WHERE id = :id")
     suspend fun updateState(id: Long, state: DownloadState, error: String? = null)
+
+    @Query("UPDATE downloads SET link = :link, state = :state, error = NULL WHERE id = :id")
+    suspend fun updateLink(id: Long, link: LinkData, state: DownloadState)
 
     @Query("UPDATE downloads SET state = :new, error = NULL WHERE state = :old")
     suspend fun replaceState(old: DownloadState, new: DownloadState)

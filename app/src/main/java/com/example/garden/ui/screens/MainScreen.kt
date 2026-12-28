@@ -7,6 +7,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -53,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -100,16 +102,20 @@ import com.example.garden.ui.components.MainPageBottomBar
 import com.example.garden.ui.components.MainPageTopBar
 import com.example.garden.ui.components.PageChildsEdit
 import com.example.garden.ui.components.icons.AddIco
-import com.example.garden.ui.components.icons.DownloadIco
+import com.example.garden.ui.components.icons.DownloadIco2
+import com.example.garden.ui.components.icons.EditIco
 import com.example.garden.ui.components.icons.EyeOffIco
 import com.example.garden.ui.components.icons.FolderIco
 import com.example.garden.ui.components.icons.LinkOffIco
 import com.example.garden.ui.components.icons.PlaylistPlayIco
 import com.example.garden.ui.components.icons.SaveIco
+import com.example.garden.ui.screens.musicplayer.MorphProgress
 import com.example.garden.ui.screens.musicplayer.MusicPlayer
 import com.example.garden.ui.theme.LocalWindowInfo
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
+import com.example.garden.ui.utils.ArtistAvatars
+import com.example.garden.ui.utils.LocalArtistAvatars
 import com.example.garden.ui.utils.RequestNotificationPermissionOnce
 import com.example.garden.ui.utils.availableCardTypes
 import com.example.garden.ui.utils.hazeSourcesForUpperLayers
@@ -208,7 +214,12 @@ fun MainScreen(
         mutableStateOf(List(backStack.size) { HazeState() })
     }
 
-    CompositionLocalProvider(LocalHazeStates provides HazeStates(hazeStates.value)) {
+    val artistAvatars = remember { ArtistAvatars(musicPagesViewModel::getArtistAvatar) }
+
+    CompositionLocalProvider(
+        LocalHazeStates provides HazeStates(hazeStates.value),
+        LocalArtistAvatars provides artistAvatars
+    ) {
         CompositionLocalProvider(LocalHazeLayers provides hazeLayers) {
             val coroutine = rememberCoroutineScope()
             var isAnLoginChecked by rememberSaveable { mutableStateOf(false) }
@@ -239,6 +250,7 @@ fun MainScreen(
             }
 
             val bottomBarHeight = remember { mutableStateOf(0.dp) }
+            val playerProgress = remember { MorphProgress(0f) }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -306,16 +318,22 @@ fun MainScreen(
                 }
 
                 val bs = backStack.last()
+                val isMainPageOpened = backStack.last { it !is MusicPlayer } is MainPage
                 Box(
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        // уезжает и возвращается вместе с плеером, в том числе за пальцем
+                        .graphicsLayer { translationY = size.height * playerProgress.value }
                 ) {
                     AnimatedVisibility(
-                        visible = backStack.last() is MainPage,
+                        visible = isMainPageOpened,
                         enter = fadeIn(tween(300)) + slideInVertically(
                             animationSpec = tween(300),
                             initialOffsetY = { it / 2 }
                         ),
-                        exit = fadeOut(tween(300)) + slideOutVertically(
+                        // страницу открыли из развёрнутого плеера: панель и так за экраном, и показывать её незачем
+                        exit = if (Snapshot.withoutReadObservation { playerProgress.value } > 0.5f) ExitTransition.None
+                        else fadeOut(tween(300)) + slideOutVertically(
                             animationSpec = tween(300),
                             targetOffsetY = { it / 2 }
                         )
@@ -370,7 +388,7 @@ fun MainScreen(
 
                 MusicPlayer(
                     layersViewModel = layersViewModel,
-                    bottomBarVisible = backStack.last { it !is MusicPlayer } is MainPage,
+                    bottomBarVisible = isMainPageOpened,
                     bottomBarHeight = bottomBarHeight.value,
                     musicPlayerViewModel = musicPlayerViewModel,
                     onOpenArtist = { rawArtist ->
@@ -381,13 +399,23 @@ fun MainScreen(
                             layersViewModel.openLayer(ArtistPage(card = artist))
                         }
                     },
-                    onDownload = { track ->
-                        coroutine.launch {
-                            // строка очереди помнит трек таким, каким он был при запуске
-                            val saved = track.id.takeIf { it.isLocalId() }
-                                ?.let { mainViewModel.getRootObjectById(it.toLongId()) as? ObjectData.Card.Music }
-                            downloadsViewModel.download(saved ?: track)
-                        }
+                    progress = playerProgress,
+                    getTrackActions = { track ->
+                        listOfNotNull(
+                            editAction(track) {
+                                coroutine.launch {
+                                    mainViewModel.getEditPage(track.id.toLongId())?.let(layersViewModel::openLayer)
+                                }
+                            },
+                            downloadAction(track) {
+                                coroutine.launch {
+                                    // строка очереди помнит трек таким, каким он был при запуске
+                                    val saved = track.id.takeIf { it.isLocalId() }
+                                        ?.let { mainViewModel.getRootObjectById(it.toLongId()) as? ObjectData.Card.Music }
+                                    downloadsViewModel.download(saved ?: track)
+                                }
+                            }
+                        )
                     },
                     onToggleFavourite = { track ->
                         coroutine.launch {
@@ -423,6 +451,16 @@ fun MainScreen(
         }
     }
 }
+
+/** null: карточка не локальная, и редактировать нечего */
+private fun editAction(card: ObjectData.Card, onClick: () -> Unit): CardExtraAction? =
+    if (!card.id.isLocalId() || card.id.toLongId() <= 0L) null
+    else CardExtraAction(titleId = R.string.edit, icon = EditIco, onClick = onClick)
+
+/** null: скачивать нечего, либо всё уже на устройстве */
+private fun downloadAction(card: ObjectData.Card, onClick: () -> Unit): CardExtraAction? =
+    if (!card.canBeDownloaded) null
+    else CardExtraAction(titleId = R.string.download, icon = DownloadIco2, onClick = onClick)
 
 val LocalLayerIndex = compositionLocalOf { 0 }
 
@@ -494,9 +532,7 @@ private fun LayerContent(
                 is ObjectData.Card.Playlist -> layersViewModel.openLayer(PlaylistPage(card = card))
 
                 is ObjectData.Card.Music -> {
-                    musicPlayerViewModel.playOrSimilar(card) { track ->
-                        layersViewModel.openLayer(MusicPlayer(card = track))
-                    }
+                    playFirst(listOf(card)) { QueueSource.Single }
                     // прослушивание засчитывает сервис, а не нажатие
                     return@launch
                 }
@@ -527,20 +563,12 @@ private fun LayerContent(
                 )
             )
         }
-        if (card.canBeDownloaded) {
-            add(
-                CardExtraAction(
-                    titleId = R.string.download,
-                    icon = DownloadIco,
-                    onClick = {
-                        coroutineScope.launch {
-                            // в карусели может лежать ссылка на карточку, а меняется всегда оригинал
-                            downloadsViewModel.download(findLocalVersion(card) ?: card)
-                        }
-                    }
-                )
-            )
-        }
+        downloadAction(card) {
+            coroutineScope.launch {
+                // в карусели может лежать ссылка на карточку, а меняется всегда оригинал
+                downloadsViewModel.download(findLocalVersion(card) ?: card)
+            }
+        }?.let(::add)
         if (card.isAutoLinked) {
             add(
                 CardExtraAction(
@@ -559,6 +587,16 @@ private fun LayerContent(
                 )
             )
         }
+    }
+
+    /** На странице карточки её можно ещё и отредактировать: в каруселях этот пункт есть у самой карточки. */
+    fun getPageActions(card: ObjectData.Card): List<CardExtraAction> {
+        val edit = editAction(card) {
+            coroutineScope.launch {
+                mainViewModel.getEditPage(card.id.toLongId())?.let(layersViewModel::openLayer)
+            }
+        }
+        return listOfNotNull(edit) + getCardActions(card)
     }
 
     fun openEditCardPage(data: ObjectData.Card, parentId: Long, carouselType: CarouselType) {
@@ -874,7 +912,7 @@ private fun LayerContent(
                         onOpenCard = {
                             openCard(it)
                         },
-                        getPageActions = { getCardActions(it) }
+                        getPageActions = { getPageActions(it) }
                     )
                 }
 
@@ -1050,7 +1088,7 @@ private fun LayerContent(
                         )
                     },
                     onOpenCard = { openCard(it) },
-                    getPageActions = { getCardActions(it) }
+                    getPageActions = { getPageActions(it) }
                 )
 
                 is MangaReader -> MangaReaderScreen(
@@ -1084,6 +1122,7 @@ private fun LayerContent(
                     onWatchAll = { title, source ->
                         layersViewModel.openLayer(WatchAll(title = title, source = source))
                     },
+                    getPageActions = { getPageActions(it) },
                     getCardActions = { getCardActions(it) }
                 )
 
@@ -1096,6 +1135,7 @@ private fun LayerContent(
                     onPlay = { tracks, startIndex ->
                         playTracks(tracks, startIndex, QueueSource.Album(tracks))
                     },
+                    getPageActions = { getPageActions(it) },
                     getCardActions = { getCardActions(it) }
                 )
 
@@ -1108,6 +1148,7 @@ private fun LayerContent(
                     onPlay = { tracks, startIndex ->
                         playTracks(tracks, startIndex, QueueSource.Playlist(tracks))
                     },
+                    getPageActions = { getPageActions(it) },
                     getCardActions = { getCardActions(it) }
                 )
 

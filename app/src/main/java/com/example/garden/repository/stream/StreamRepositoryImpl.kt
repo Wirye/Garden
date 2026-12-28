@@ -183,7 +183,7 @@ class StreamRepositoryImpl(
         val audio = info.formats.bestAudio() ?: throw StreamException.Unavailable("нет подходящей аудиодорожки")
         return VideoStreams(
             audio = audio.toStreamSource(),
-            video = info.formats.bestVideo()?.toStreamSource(),
+            video = info.formats.takeIf { !info.isStillImage }?.bestVideo()?.toStreamSource(),
             durationMs = info.duration?.let { (it * 1000).toLong() },
             expiresAtMs = expiresAtMs(audio.url.orEmpty(), System.currentTimeMillis())
         )

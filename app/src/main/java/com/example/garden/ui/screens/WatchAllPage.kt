@@ -53,6 +53,7 @@ import com.example.garden.ui.components.ShapesPullToRefreshIndicator
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.utils.blockGestures
+import com.example.garden.ui.utils.displayImage
 import com.example.garden.ui.utils.getAspectRatio
 import com.example.garden.utils.getElementType
 import com.example.garden.utils.isUnavailable
@@ -170,7 +171,7 @@ fun WatchAllPage(
                     name = card.name,
                     authors = card.artistNames(),
                     isAnimeCard = card is ObjectData.Card.Anime,
-                    image = card.image,
+                    image = card.displayImage(),
                     aspectRatio = elementType.getAspectRatio(),
                     isCircleBanner = elementType == ElementType.ArtistCard,
                     showName = true,

@@ -55,13 +55,14 @@ import com.example.garden.ui.components.icons.DragHandleIco
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.utils.bottomSheetAnimateAndDismiss
+import com.example.garden.ui.utils.displayImage
 import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.getAspectRatio
 import com.example.garden.utils.toLongId
 import com.example.garden.viewmodel.MainViewModel
+import kotlin.text.ifEmpty
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-import kotlin.text.ifEmpty
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,7 +246,7 @@ fun CardPreview(
             val width = (MaterialTheme.dimens.flatGridItemHeight - MaterialTheme.spacing.screenHorizontal) * ElementType.AnimeCard.getAspectRatio()
 
             AppAsyncImage(
-                imageData = card.image,
+                imageData = card.displayImage(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

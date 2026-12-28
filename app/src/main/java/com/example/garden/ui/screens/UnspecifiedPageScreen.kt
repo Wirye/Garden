@@ -60,6 +60,7 @@ import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.utils.blockGestures
 import com.example.garden.ui.utils.clearFocus
+import com.example.garden.ui.utils.displayImage
 import com.example.garden.ui.utils.getAspectRatio
 import com.example.garden.utils.getElementType
 import com.example.garden.utils.toLongId
@@ -183,7 +184,7 @@ fun UnspecifiedPageScreen(
                             name = item.name,
                             authors = item.artistNames(),
                             isAnimeCard = item is ObjectData.Card.Anime,
-                            image = item.image,
+                            image = item.displayImage(),
                             aspectRatio = elType.getAspectRatio(),
                             isCircleBanner = elType == ElementType.ArtistCard,
                             showName = true,

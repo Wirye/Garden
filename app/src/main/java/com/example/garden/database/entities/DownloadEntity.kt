@@ -7,7 +7,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 enum class DownloadState {
-    Queued, Running, Failed
+    Queued, Running, Failed,
+
+    /** Ссылка не нашлась: загрузка ждёт, пока её впишут на странице «Загрузки» */
+    NeedsLink
 }
 
 /** Что именно скачивается: от этого зависит, какое поле карточки изменится, когда загрузка закончится. */
@@ -68,4 +71,12 @@ data class DownloadEntity(
 
     val state: DownloadState = DownloadState.Queued,
     val error: String? = null
-)
+) {
+    /** Что именно скачивается. У трека ссылка может поменяться, поэтому по ней его не узнать */
+    val itemKey: Any
+        get() = when (target) {
+            is DownloadTarget.Track -> target
+            is DownloadTarget.AlbumTrack -> target.card.externalId ?: (target.card.id to target.card.name)
+            is DownloadTarget.Episode, is DownloadTarget.Chapter -> link
+        }
+}

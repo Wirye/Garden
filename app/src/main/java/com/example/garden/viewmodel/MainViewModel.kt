@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import com.example.garden.Layer
 import com.example.garden.database.ObjectWithChilds2
+import com.example.garden.database.entities.CarouselType
 import com.example.garden.database.entities.ChapterInfo
 import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
@@ -21,10 +23,12 @@ import com.example.garden.repository.history.HistoryRepository
 import com.example.garden.repository.matching.MatchingRepository
 import com.example.garden.repository.objectLinks.ObjectLinksRepository
 import com.example.garden.repository.objects.ObjectRepository
+import com.example.garden.repository.saved.SAVED_CAROUSEL_ID
 import com.example.garden.repository.skipMarks.SkipMarks
 import com.example.garden.repository.skipMarks.SkipMarksRepository
 import com.example.garden.repository.uiRepository.UiRepository
 import com.example.garden.repository.webObjects.WebObjectsUpdater
+import com.example.garden.ui.utils.toLayerCreateCardPage
 import com.example.garden.utils.isAutoLinked
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.manualExternalId
@@ -219,6 +223,13 @@ class MainViewModel(
         repository.getCarouselsByPage(page)
 
     suspend fun getRootObjectById(id: Long): ObjectData? = repository.getRootObjectById(id)
+
+    /** Редактор карточки, которая остаётся там же, где лежала. null: карточки больше нет */
+    suspend fun getEditPage(cardId: Long): Layer.CreateCardPage? {
+        val card = repository.getRootObjectById(cardId) as? ObjectData.Card ?: return null
+        val parentId = repository.getRawById(card.id.toLongId())?.parentId ?: SAVED_CAROUSEL_ID
+        return card.toLayerCreateCardPage(parentId = parentId, carouselType = CarouselType.All)
+    }
 
     suspend fun saveObject(data: ObjectData, page: PageType, parentId: Long?): Long {
         val objPosition = repository.getById(data.id.toLongId())?.position

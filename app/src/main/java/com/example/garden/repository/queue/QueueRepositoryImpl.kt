@@ -158,9 +158,6 @@ class QueueRepositoryImpl(
         recommendationRepository.recommend(RecommendationSeed(listOf(artist)), emptyList(), withPopular = false)
             .firstOrNull()
 
-    override suspend fun findSimilarTrack(card: ObjectData.Card.Music): ObjectData.Card.Music? =
-        recommendationRepository.recommend(seedOf(card, radioArtist = null), exclude = listOf(card)).firstOrNull()
-
     override suspend fun playNext(card: ObjectData.Card.Music) {
         updater.insertIntoQueue(card, afterId = _currentId.value)
     }

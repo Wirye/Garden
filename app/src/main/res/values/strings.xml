@@ -432,9 +432,8 @@
     <string name="downloadPreparing">Смотрим, что можно скачать</string>
     <string name="downloadChooseTranslation">Какой перевод скачать?</string>
     <string name="downloadAnyTeam">любая команда</string>
-    <string name="downloadNoLinks">Нет ссылки: %1$s</string>
-    <string name="downloadNoLinksHint">Впишите ссылки на YouTube. Треки без ссылки не скачаются</string>
-    <string name="downloadSkipOthers">Скачать без них</string>
+    <string name="downloadNeedsLinks">Ссылка нашлась не для всего. Впишите её на странице «Загрузки»</string>
+    <string name="downloadNeedsLink">Нужна ссылка на YouTube</string>
     <string name="downloadNothing">Скачивать нечего</string>
     <string name="downloadAdded">Добавлено в загрузки</string>
     <string name="downloadQueued">В очереди</string>
@@ -474,5 +473,4 @@
     <string name="youTubeLoginSaved">Вход в YouTube сохранён</string>
     <string name="youTubeLoginNotFinished">Сначала войдите в аккаунт</string>
     <string name="musicErrorSignIn">YouTube просит подтвердить, что вы не бот. Войдите в него в настройках или смените VPN</string>
-    <string name="musicSearchingSimilar">У трека нет ссылки, ищем похожее</string>
 </resources>

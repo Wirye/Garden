@@ -25,9 +25,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -38,11 +42,15 @@ import com.example.garden.R
 import com.example.garden.database.entities.DownloadEntity
 import com.example.garden.database.entities.DownloadState
 import com.example.garden.database.entities.DownloadTarget
+import com.example.garden.database.entities.LinkData
 import com.example.garden.ui.components.CloseButton
+import com.example.garden.ui.components.YouTubeLinkField
 import com.example.garden.ui.components.icons.CloseIco
+import com.example.garden.ui.components.icons.DownloadIco2
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.utils.blockGestures
+import com.example.garden.utils.youTubeVideoId
 import com.example.garden.viewmodel.DownloadsViewModel
 import kotlin.math.roundToInt
 
@@ -115,12 +123,64 @@ fun DownloadsScreen(
             }
         }
 
-        items(downloads, key = { it.id }) { download ->
-            DownloadRow(
-                download = download,
-                progress = progress[download.id],
-                onCancel = { viewModel.cancel(download.id) },
-                onRetry = { viewModel.retry(download.id) }
+        // сначала то, что ждёт пользователя
+        items(downloads.sortedBy { it.state != DownloadState.NeedsLink }, key = { it.id }) { download ->
+            Column {
+                DownloadRow(
+                    download = download,
+                    progress = progress[download.id],
+                    onCancel = { viewModel.cancel(download.id) },
+                    onRetry = { viewModel.retry(download.id) }
+                )
+                if (download.isLinkEditable) {
+                    LinkRow(link = download.link, onDownload = { viewModel.setLink(download.id, it) })
+                }
+            }
+        }
+    }
+}
+
+/** Ссылку на трек можно вписать, если её не нашлось, и заменить, если по ней не скачалось */
+private val DownloadEntity.isLinkEditable: Boolean
+    get() = when (target) {
+        is DownloadTarget.Track, is DownloadTarget.AlbumTrack ->
+            state == DownloadState.NeedsLink || state == DownloadState.Failed
+
+        is DownloadTarget.Episode, is DownloadTarget.Chapter -> false
+    }
+
+@Composable
+private fun LinkRow(link: LinkData, onDownload: (LinkData) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val focusManager = LocalFocusManager.current
+    var newLink by remember(link) { mutableStateOf<LinkData?>(link) }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+    ) {
+        YouTubeLinkField(
+            label = stringResource(R.string.youTubeTrackLink),
+            link = newLink,
+            modifier = Modifier.weight(1f),
+            onLinkChange = { newLink = it }
+        )
+        val isReady = newLink.youTubeVideoId() != null && newLink != link
+        IconButton(
+            enabled = isReady,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                focusManager.clearFocus()
+                newLink?.let(onDownload)
+            }
+        ) {
+            Icon(
+                imageVector = DownloadIco2,
+                contentDescription = stringResource(R.string.download),
+                tint = if (isReady) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
             )
         }
     }
@@ -155,6 +215,7 @@ private fun DownloadRow(
 
             val state = when (download.state) {
                 DownloadState.Queued -> stringResource(R.string.downloadQueued)
+                DownloadState.NeedsLink -> stringResource(R.string.downloadNeedsLink)
                 DownloadState.Failed -> download.error?.ifEmpty { null } ?: stringResource(R.string.downloadFailed)
                 DownloadState.Running -> if (progress == null) stringResource(R.string.downloadStarting)
                 else stringResource(R.string.downloadPercent, (progress * 100).roundToInt())

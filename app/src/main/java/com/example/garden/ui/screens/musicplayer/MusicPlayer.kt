@@ -71,9 +71,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp as lerpRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -97,19 +99,18 @@ import com.example.garden.R
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.musicplayer.MusicDisplayMode
 import com.example.garden.musicplayer.artistNames
+import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.icons.DeleteIco
 import com.example.garden.ui.theme.spacing
 import com.example.garden.ui.theme.windowSizeClass
 import com.example.garden.ui.utils.RequestNotificationPermissionOnce
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MusicPlayerViewModel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.compose.ui.geometry.lerp as lerpRect
-import androidx.compose.ui.graphics.lerp as lerpColor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 
 
 enum class PlayerLayoutMode { Portrait, TwoPane, Fullscreen }
@@ -164,6 +165,8 @@ private val PanelSpring = spring<Float>(
  * @param bottomBarVisible будет ли виден bottom nav, когда плеер свёрнут (мини) или нет (капсула)
  * @param bottomBarHeight высота bottom nav вместе с системным отступом
  * @param onOpenArtist получает СЫРУЮ строку автора (с %MB$id%MB$, если есть); логика открытия твоя
+ * @param getTrackActions пункты меню «ещё»
+ * @param progress 0 = свёрнут (мини/капсула), 1 = развёрнут: вместе с ним уезжает bottom nav
  * @param onToggleFavourite запись в БД твоя; на экране значок переключается сразу
  */
 @Composable
@@ -174,7 +177,8 @@ fun MusicPlayer(
     onOpenArtist: (rawArtist: String) -> Unit,
     modifier: Modifier = Modifier,
     onToggleFavourite: (ObjectData.Card.Music) -> Unit = {},
-    onDownload: (ObjectData.Card.Music) -> Unit = {},
+    getTrackActions: (ObjectData.Card.Music) -> List<CardExtraAction> = { emptyList() },
+    progress: MorphProgress = remember { MorphProgress(0f) },
     musicPlayerViewModel: MusicPlayerViewModel = viewModel(),
 ) {
     val layer = layersViewModel.musicPlayerLayer ?: return
@@ -237,8 +241,8 @@ fun MusicPlayer(
     // восстановленная после перезапуска очередь ещё не играет, спрашивать рано
     if (state.isPlaying) RequestNotificationPermissionOnce()
 
-    // 0 = свёрнут (мини/капсула), 1 = развёрнут; стартует с 0, поэтому открытие всегда анимируется
-    val progress = remember { MorphProgress(0f) }
+    // стартует с 0, поэтому открытие всегда анимируется
+    DisposableEffect(progress) { onDispose { progress.snapTo(0f) } }
     LaunchedEffect(expanded) { progress.animateTo(scope, if (expanded) 1f else 0f, MorphSpring) }
 
     // 0 = мини над bottom nav, 1 = капсула
@@ -511,11 +515,11 @@ fun MusicPlayer(
                 favouriteOverride = !favourite
                 onToggleFavourite(track)
             },
-            onDownload = { onDownload(track) },
             onOpenLyrics = { togglePanel(PlayerPanel.Lyrics) },
             onOpenQueue = { if (layoutInfo.queueAvailable) togglePanel(PlayerPanel.Queue) },
             onOpenArtist = onOpenArtist,
             lyricsOpen = panel == PlayerPanel.Lyrics,
+            menu = getTrackActions(track),
         )
 
         // Корзина лежит под карточкой, чтобы капсула рисовалась поверх неё

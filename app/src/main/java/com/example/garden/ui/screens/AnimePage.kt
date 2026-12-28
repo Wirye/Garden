@@ -406,7 +406,6 @@ fun AnimePage(
     var isSearching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var isAboutOpened by remember { mutableStateOf(false) }
-    var isViewMenuOpened by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
     val pullState = rememberPullToRefreshState()
     val searchFocus = remember { FocusRequester() }
@@ -772,52 +771,6 @@ fun AnimePage(
                                 modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
                             )
                         }
-
-                        Box {
-                            IconButton(onClick = {
-                                tick()
-                                isViewMenuOpened = true
-                            }) {
-                                Icon(
-                                    imageVector = MoreVertIco,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
-                                )
-                            }
-
-                            DropDownMenuWithBlur(
-                                expanded = { isViewMenuOpened },
-                                onDismissRequest = { isViewMenuOpened = false },
-                                hazeState = LocalHazeLayers.current.mainScreen
-                            ) {
-                                if (uiState == AnimePageUiState.Episodes) {
-                                    PopupMenuItem(
-                                        text = stringResource(
-                                            R.string.changeView
-                                        ),
-                                        textColor = MaterialTheme.colorScheme.onSurface,
-                                        onClick = {
-                                            tick()
-                                            viewMode =
-                                                if (viewMode == EpisodesViewMode.Grid) EpisodesViewMode.List
-                                                else EpisodesViewMode.Grid
-                                            isViewMenuOpened = false
-                                        },
-                                        icon = {}
-                                    )
-                                } else {
-                                    PopupMenuItem(
-                                        text = stringResource(R.string.nothingIsHere),
-                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                            alpha = 0.38f
-                                        ),
-                                        onClick = {},
-                                        icon = {}
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     if (isSearching) {
@@ -1095,6 +1048,20 @@ fun AnimePage(
                                     modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
                                 )
                             }
+                        )
+                    }
+
+                    if (uiState == AnimePageUiState.Episodes) {
+                        PopupMenuItem(
+                            text = stringResource(R.string.changeView),
+                            textColor = MaterialTheme.colorScheme.onSurface,
+                            onClick = {
+                                tick()
+                                isExtraButtonsMenuOpened.value = false
+                                viewMode = if (viewMode == EpisodesViewMode.Grid) EpisodesViewMode.List
+                                else EpisodesViewMode.Grid
+                            },
+                            icon = {}
                         )
                     }
 

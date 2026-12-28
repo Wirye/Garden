@@ -29,6 +29,7 @@ fun PlaylistPage(
     onOpenCard: (ObjectData.Card) -> Unit,
     /** null: играть с первого трека, который можно проиграть */
     onPlay: (tracks: List<ObjectData.Card.Music>, startIndex: Int?) -> Unit,
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>,
     getCardActions: (ObjectData.Card) -> List<CardExtraAction>
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -47,7 +48,7 @@ fun PlaylistPage(
         isLoading = state.isLoading,
         isPlayEnabled = tracks.any { !it.isUnavailable },
         favourite = card.favourite.takeIf { card.id.isLocalId() },
-        pageActions = getCardActions(card),
+        pageActions = getPageActions(card),
         getCardActions = getCardActions,
         onOpenCard = { index ->
             val clicked = state.cards[index]

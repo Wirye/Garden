@@ -45,12 +45,13 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.musicplayer.artistNames
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
+import com.example.garden.ui.utils.displayImage
 import com.example.garden.ui.utils.getAspectRatio
 import com.example.garden.ui.utils.toDp
 import com.example.garden.utils.isUnavailable
 import com.example.garden.utils.isWebId
-import kotlinx.coroutines.launch
 import kotlin.math.ceil
+import kotlinx.coroutines.launch
 
 @Composable
 fun StandardCarousel(
@@ -142,7 +143,7 @@ fun StandardCarousel(
                     authors = card.artistNames(),
                     isAnimeCard = card is ObjectData.Card.Anime,
                     name = card.name,
-                    image = card.image,
+                    image = card.displayImage(),
                     cornerRadius = parent.childsCornerRadius,
                     layoutType = LayoutType.DEFAULT,
                     namePosition = parent.childsNamePosition,
@@ -252,7 +253,7 @@ fun FlatGridCarousel(
                     authors = card.artistNames(),
                     isAnimeCard = card is ObjectData.Card.Anime,
                     name = card.name,
-                    image = card.image,
+                    image = card.displayImage(),
                     isAuthorExists = card !is ObjectData.Card.Artist,
                     cornerRadius = parent.childsCornerRadius,
                     layoutType = LayoutType.FLAT_GRID_ITEM,
@@ -407,7 +408,7 @@ fun PagedGridCarousel(
                                 authors = card.artistNames(),
                                 isAnimeCard = card is ObjectData.Card.Anime,
                                 name = card.name,
-                                image = card.image,
+                                image = card.displayImage(),
                                 cornerRadius = parent.childsCornerRadius,
                                 layoutType = LayoutType.DEFAULT,
                                 namePosition = parent.childsNamePosition,
@@ -526,7 +527,7 @@ fun GridCarousel(
                             authors = card.artistNames(),
                             isAnimeCard = card is ObjectData.Card.Anime,
                             name = card.name,
-                            image = card.image,
+                            image = card.displayImage(),
                             cornerRadius = parent.childsCornerRadius,
                             layoutType = parent.layoutType,
                             namePosition = parent.childsNamePosition,

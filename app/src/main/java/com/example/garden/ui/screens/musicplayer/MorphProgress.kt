@@ -11,7 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Значение 0..maxValue. В отличие от Animatable, snapTo синхронный: палец не отстаёт,
+ * Значение minValue..maxValue. В отличие от Animatable, snapTo синхронный: палец не отстаёт,
  * а отпускание не может быть перебито запоздавшим snapTo.
  */
 @Stable
@@ -27,7 +27,7 @@ class MorphProgress(
     fun snapTo(target: Float) {
         job?.cancel()
         job = null
-        value = target.coerceIn(0f, maxValue)
+        value = target.coerceIn(minValue, maxValue)
     }
 
     /** onEnd вызывается только если анимация дошла до конца (новый snapTo/animateTo её отменяет). */
@@ -45,7 +45,7 @@ class MorphProgress(
                 targetValue = target,
                 initialVelocity = initialVelocity,
                 animationSpec = spec
-            ) { v, _ -> value = v.coerceIn(0f, maxValue) }
+            ) { v, _ -> value = v.coerceIn(minValue, maxValue) }
             onEnd?.invoke()
         }
     }

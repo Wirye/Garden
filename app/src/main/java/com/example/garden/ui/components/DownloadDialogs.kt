@@ -15,8 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.garden.R
 import com.example.garden.database.entities.DownloadTarget
-import com.example.garden.database.entities.LinkData
 import com.example.garden.repository.downloads.DownloadRequest
 import com.example.garden.repository.downloads.TranslationOption
 import com.example.garden.ui.theme.dimens
@@ -47,12 +44,6 @@ fun DownloadDialogs(viewModel: DownloadsViewModel) {
         is DownloadDialog.ChooseTranslation -> TranslationDialog(
             options = current.options,
             onChoose = viewModel::onTranslationChosen,
-            onDismiss = viewModel::dismissDialog
-        )
-
-        is DownloadDialog.FillLinks -> FillLinksDialog(
-            dialog = current,
-            onApply = viewModel::onLinksFilled,
             onDismiss = viewModel::dismissDialog
         )
 
@@ -142,68 +133,6 @@ private fun TranslationDialog(
             }
         },
         confirmButton = {},
-        dismissButton = { DialogButton(text = stringResource(R.string.Cancel), onClick = onDismiss) }
-    )
-}
-
-@Composable
-private fun FillLinksDialog(
-    dialog: DownloadDialog.FillLinks,
-    onApply: (Map<String, LinkData>) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val links = remember(dialog) { mutableStateMapOf<String, LinkData>() }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(
-                    R.string.downloadNoLinks,
-                    pluralStringResource(R.plurals.tracksCount, dialog.missing.size, dialog.missing.size)
-                )
-            )
-        },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)) {
-                item(key = "hint") {
-                    Text(
-                        text = stringResource(R.string.downloadNoLinksHint),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                items(dialog.missing, key = { it.card.id }) { track ->
-                    Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.extraSmall)) {
-                        Text(
-                            text = track.card.name.ifEmpty { stringResource(R.string.withoutName) },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        YouTubeLinkField(
-                            label = stringResource(R.string.youTubeTrackLink),
-                            link = links[track.card.id],
-                            modifier = Modifier.fillMaxWidth(),
-                            onLinkChange = { link ->
-                                if (link == null) links.remove(track.card.id) else links[track.card.id] = link
-                            }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (dialog.found.isNotEmpty() || links.isNotEmpty()) {
-                DialogButton(
-                    text = stringResource(
-                        if (links.size < dialog.missing.size) R.string.downloadSkipOthers else R.string.download
-                    ),
-                    onClick = { onApply(links.toMap()) }
-                )
-            }
-        },
         dismissButton = { DialogButton(text = stringResource(R.string.Cancel), onClick = onDismiss) }
     )
 }

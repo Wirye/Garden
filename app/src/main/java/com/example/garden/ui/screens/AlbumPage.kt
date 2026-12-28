@@ -10,6 +10,7 @@ import com.example.garden.musicplayer.artistNames
 import com.example.garden.ui.components.CardExtraAction
 import com.example.garden.ui.components.TracksPageContent
 import com.example.garden.ui.utils.albumTypeNameId
+import com.example.garden.ui.utils.displayImage
 import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.rememberSavedCard
 import com.example.garden.ui.utils.rememberWebPage
@@ -30,6 +31,7 @@ fun AlbumPage(
     onOpenArtist: (ObjectData.Card.Artist) -> Unit,
     /** null: играть с первого трека, который можно проиграть */
     onPlay: (tracks: List<ObjectData.Card.Music>, startIndex: Int?) -> Unit,
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>,
     getCardActions: (ObjectData.Card) -> List<CardExtraAction>
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -52,7 +54,7 @@ fun AlbumPage(
             stringResource(album.albumTypeNameId),
             album.year?.toString()
         ).reduce { text, part -> stringResource(R.string.textWithDot, text, part) },
-        image = album.image,
+        image = album.displayImage(),
         cards = state.tracks,
         isLoading = state.isLoading,
         isFailed = state.isFailed,
@@ -61,7 +63,7 @@ fun AlbumPage(
         isPlayEnabled = state.tracks.any { !it.isUnavailable },
         artist = artist,
         favourite = card.favourite.takeIf { card.id.isLocalId() },
-        pageActions = getCardActions(card),
+        pageActions = getPageActions(card),
         getCardActions = getCardActions,
         onOpenArtist = onOpenArtist,
         onOpenCard = { index -> onPlay(state.tracks, index) },

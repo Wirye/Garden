@@ -12,8 +12,12 @@ private const val DEFAULT_LIFETIME_MS = 60 * 60_000L
 data class YtDlpInfo(
     /** Секунды */
     val duration: Double? = null,
+    val channel: String? = null,
     val formats: List<YtDlpFormat> = emptyList()
-)
+) {
+    /** На каналах «Ado - Topic» вместо видео неподвижная обложка */
+    val isStillImage: Boolean get() = channel.orEmpty().endsWith(TOPIC_SUFFIX)
+}
 
 @Serializable
 data class YtDlpFormat(

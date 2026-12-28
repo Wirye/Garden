@@ -26,6 +26,7 @@ import com.example.garden.musicplayer.MusicDisplayMode
 import com.example.garden.musicplayer.MusicPlaybackService
 import com.example.garden.musicplayer.MusicPlayerState
 import com.example.garden.musicplayer.createMusicMediaSourceFactory
+import com.example.garden.musicplayer.streamVideoId
 import com.example.garden.musicplayer.videoUri
 import com.example.garden.repository.queue.PlayableResult
 import com.example.garden.repository.queue.QueueEntry
@@ -36,7 +37,9 @@ import com.example.garden.utils.isLocalId
 import com.example.garden.utils.matching.isSameAs
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.videoLink
+import com.example.garden.utils.youTubeVideoId
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,6 +78,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     /** Тексты и клипы, найденные для треков, у которых нет своих. Ключ - externalId или id карточки */
     private val foundLyrics = HashMap<String, String>()
     private val foundVideos = HashMap<String, LinkData>()
+
+    /** Есть ли картинка у видео YouTube. Ключ - id видео */
+    private val pictures = ConcurrentHashMap<String, Boolean>()
     private var enrichJob: Job? = null
     private var enrichedKey: String? = null
 
@@ -87,10 +93,12 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         override fun onEvents(player: Player, events: Player.Events) = publish(player)
     }
 
-    private var selectedMode = MusicDisplayMode.Audio
     private var videoVisible = false
     private var videoSync: MusicVideoSync? = null
     private var videoSyncUri: Uri? = null
+
+    /** Видео, которое так и не открылось: пока играет этот трек, вместо него обложка */
+    private var failedVideoUri: Uri? = null
     private val mediaSourceFactory by lazy { createMusicMediaSourceFactory(application, app.streamRepository) }
 
     private val _videoPlayer = MutableStateFlow<ExoPlayer?>(null)
@@ -120,6 +128,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     /** Увеличена ли обложка/видео в развёрнутом Portrait. Хранится вечно, как настройка. */
     val artworkZoomed: Boolean get() = _artworkZoomed
+
+    /** Выбор пользователя. Пока он не выбирал, показываем видео везде, где оно есть */
+    private var selectedMode =
+        if (uiPrefs.getBoolean("audioMode", false)) MusicDisplayMode.Audio else MusicDisplayMode.Video
 
     init {
         val token = SessionToken(app, ComponentName(app, MusicPlaybackService::class.java))
@@ -153,6 +165,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setDisplayMode(mode: MusicDisplayMode) {
         selectedMode = mode
+        failedVideoUri = null // выбрали видео ещё раз: пробуем снова
+        uiPrefs.edit { putBoolean("audioMode", mode == MusicDisplayMode.Audio) }
         controller?.let(::publish)
     }
 
@@ -166,14 +180,28 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val audio = controller
         val s = _state.value
         val uri = s.track?.videoUri()
-        val want = videoVisible && audio != null && uri != null && s.displayMode == MusicDisplayMode.Video
+        if (uri != failedVideoUri) failedVideoUri = null
+        val want = videoVisible && audio != null && uri != null && uri != failedVideoUri &&
+                s.displayMode == MusicDisplayMode.Video
         if (!want) {
             releaseVideo()
             return
         }
         if (videoSync != null && videoSyncUri == uri) return
         releaseVideo()
-        videoSync = MusicVideoSync(getApplication(), audio, uri, mediaSourceFactory).also { it.start(viewModelScope) }
+        val videoId = uri.streamVideoId()
+        videoSync = MusicVideoSync(
+            context = getApplication(),
+            audio = audio,
+            videoUri = uri,
+            mediaSourceFactory = mediaSourceFactory,
+            onError = { videoId?.let(app.streamRepository::invalidate) },
+            onFailed = {
+                failedVideoUri = uri
+                // не из обработчика самого видеоплеера: он сейчас будет освобождён
+                viewModelScope.launch { updateVideo() }
+            }
+        ).also { it.start(viewModelScope) }
         videoSyncUri = uri
         _videoPlayer.value = videoSync?.player
     }
@@ -212,31 +240,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
             play(card, QueueSource.ArtistRadio(artist))
             onStarted(card)
-        }
-    }
-
-    /** Запустить трек, а если для него нет ссылки, то похожий на него: очередь соберётся в любом случае. */
-    fun playOrSimilar(card: ObjectData.Card.Music, onStarted: (ObjectData.Card.Music) -> Unit) {
-        startJob?.cancel()
-        startJob = viewModelScope.launch {
-            val playable = when (val result = queueRepository.resolvePlayable(card)) {
-                is PlayableResult.Success -> result.card
-                PlayableResult.NetworkError -> {
-                    app.messages.show(R.string.musicErrorNoNetwork)
-                    return@launch
-                }
-
-                PlayableResult.NoLink -> {
-                    app.messages.show(R.string.musicSearchingSimilar)
-                    queueRepository.findSimilarTrack(card)
-                }
-            }
-            if (playable == null) {
-                app.messages.show(R.string.musicErrorNoLink)
-                return@launch
-            }
-            play(playable, QueueSource.Single)
-            onStarted(playable)
         }
     }
 
@@ -325,7 +328,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         // пока новая очередь не дошла до плеера, в нём ещё прежний трек
         if (current != null && startingTrack?.isSameAs(current) == true) startingTrack = null
         val track = (startingTrack ?: current)?.enriched()
-        val hasVideo = track?.videoLink() != null
+        val hasVideo = track?.videoLink().hasPicture()
         _state.value = MusicPlayerState(
             track = track,
             isPlaying = p.isPlaying,
@@ -336,6 +339,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             hasNext = p.hasNextMediaItem(),
             hasError = p.playerError != null,
             displayMode = if (hasVideo) selectedMode else MusicDisplayMode.Audio,
+            hasVideo = hasVideo,
         )
         updateVideo()
         if (current != null && startingTrack == null) enrich(current, _state.value.durationMs)
@@ -349,10 +353,22 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         horizontalVideo = horizontalVideo ?: foundVideos[enrichKey]
     )
 
+    /** Файл пользователь выбрал сам, а ссылка может вести на видео без картинки */
+    private fun LinkData?.hasPicture(): Boolean = when (this) {
+        is LinkData.Device -> true
+        is LinkData.Url -> pictures[youTubeVideoId()] == true
+        else -> false
+    }
+
+    /** Потоки обычно уже получены для звука. null: узнать не удалось. */
+    private suspend fun checkPicture(videoId: String): Boolean? = pictures[videoId]
+        ?: app.streamRepository.getStreams(videoId).getOrNull()?.let { it.video != null }?.also { pictures[videoId] = it }
+
     /** Полная проверка играющего трека: пара в MusicBrainz, клип и текст. Один раз, когда известна длительность. */
     private fun enrich(card: ObjectData.Card.Music, durationMs: Long) {
-        if (durationMs <= 0L || enrichedKey == card.id) return
-        enrichedKey = card.id
+        val key = "${card.id} ${card.videoLink()}"
+        if (durationMs <= 0L || enrichedKey == key) return
+        enrichedKey = key
         enrichJob?.cancel()
         enrichJob = viewModelScope.launch(Dispatchers.Default) {
             launch {
@@ -364,11 +380,20 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             launch {
+                val ownLink = card.videoLink()
+                val ownVideoId = ownLink.youTubeVideoId()
+                if (ownVideoId != null) {
+                    val hasPicture = checkPicture(ownVideoId)
+                    withContext(Dispatchers.Main) { controller?.let(::publish) }
+                    if (hasPicture != false) return@launch
+                } else if (ownLink != null) return@launch
+
                 val externalId = card.externalId
                     ?: (if (card.id.isLocalId()) app.matchingRepository.match(card.id.toLongId()) else null)
                     ?: return@launch
-                if (card.videoLink() != null) return@launch
                 val url = app.musicWebRepository.findYouTubeUrl(externalId).getOrNull() ?: return@launch
+                val videoId = url.youTubeVideoId() ?: return@launch
+                if (videoId == ownVideoId || checkPicture(videoId) != true) return@launch
                 withContext(Dispatchers.Main) {
                     // после сопоставления у локальной карточки появился externalId, поэтому ключа два
                     foundVideos[card.enrichKey] = LinkData.Url(url)

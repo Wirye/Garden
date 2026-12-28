@@ -57,9 +57,6 @@ interface QueueRepository {
     /** Первый трек радио или null, если играть нечего */
     suspend fun findRadioTrack(artist: ArtistRef): ObjectData.Card.Music?
 
-    /** Что сыграть вместо трека, для которого нет ссылки: похожее, а если его нет, популярное */
-    suspend fun findSimilarTrack(card: ObjectData.Card.Music): ObjectData.Card.Music?
-
     suspend fun playNext(card: ObjectData.Card.Music)
     suspend fun move(id: Long, toIndex: Int)
 

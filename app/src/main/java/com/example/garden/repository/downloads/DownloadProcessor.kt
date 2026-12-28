@@ -1,5 +1,6 @@
 package com.example.garden.repository.downloads
 
+import android.util.Log
 import com.example.garden.database.entities.ChapterInfo
 import com.example.garden.database.entities.ChapterPageInfo
 import com.example.garden.database.entities.ChapterPageVariant
@@ -14,18 +15,27 @@ import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.saved.SavedCardsRepository
 import com.example.garden.repository.skipMarks.SkipMarksRepository
 import com.example.garden.repository.skipMarks.toSkipMarks
+import com.example.garden.repository.stream.StreamException
 import com.example.garden.repository.stream.StreamRepository
 import com.example.garden.utils.youTubeVideoId
 import com.github.wirye.anilibriakt.AniLibriaClient
 import com.github.wirye.mangaDexKt.MangaDexClient
 import com.github.wirye.mangaDexKt.model.ImageQuality
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Лучшее качество, которое скачивается. Серия в 1080p занимает примерно вдвое больше, чем в 720p */
 private const val MAX_VIDEO_HEIGHT = 1080
+
+/** YouTube просит войти не каждый раз, поэтому пробуем ещё */
+private const val SIGN_IN_ATTEMPTS = 5
+
+/** Пауза между попытками, с каждой попыткой длиннее */
+private val SIGN_IN_RETRY_PAUSE = 5.seconds
 
 /** Скачивает одну загрузку и записывает результат в карточку. Откуда скачивать, решают тип ссылки и она сама. */
 class DownloadProcessor(
@@ -62,10 +72,20 @@ class DownloadProcessor(
     private suspend fun downloadFile(link: LinkData, directory: File, onProgress: (Float) -> Unit): File {
         val videoId = link.youTubeVideoId()
         return when {
-            videoId != null -> streamRepository.downloadAudio(videoId, directory, onProgress).getOrThrow()
+            videoId != null -> downloadAudio(videoId, directory, onProgress)
             link is LinkData.Url -> downloadVideo(link.url, directory, onProgress)
             else -> throw IOException("Это нельзя скачать: $link")
         }
+    }
+
+    private suspend fun downloadAudio(videoId: String, directory: File, onProgress: (Float) -> Unit): File {
+        for (attempt in 1..<SIGN_IN_ATTEMPTS) {
+            val result = streamRepository.downloadAudio(videoId, directory, onProgress)
+            if (result.exceptionOrNull() !is StreamException.SignInRequired) return result.getOrThrow()
+            Log.w(DOWNLOADS_LOG_TAG, "YouTube просит войти: попытка $attempt/$SIGN_IN_ATTEMPTS")
+            delay(SIGN_IN_RETRY_PAUSE * attempt)
+        }
+        return streamRepository.downloadAudio(videoId, directory, onProgress).getOrThrow()
     }
 
     private suspend fun downloadVideo(url: String, directory: File, onProgress: (Float) -> Unit): File {

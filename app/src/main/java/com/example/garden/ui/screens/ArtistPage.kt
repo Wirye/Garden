@@ -89,6 +89,7 @@ fun ArtistPage(
     onPlay: (List<ObjectData.Card.Music>) -> Unit,
     onRadio: (ArtistRef) -> Unit,
     onWatchAll: (title: String, WatchAllSource) -> Unit,
+    getPageActions: (ObjectData.Card) -> List<CardExtraAction>,
     getCardActions: (ObjectData.Card) -> List<CardExtraAction>
 ) {
     val density = LocalDensity.current
@@ -311,7 +312,7 @@ fun ArtistPage(
         ) {
             CloseButton(onClick = closePage)
             PageActionsMenu(
-                actions = getCardActions(card),
+                actions = getPageActions(card),
                 modifier = Modifier.align(Alignment.CenterEnd)
             )
         }

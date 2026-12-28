@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -18,11 +19,12 @@ import com.example.garden.ui.components.icons.MoreVertIco
 import com.example.garden.ui.screens.LocalHazeLayers
 import com.example.garden.ui.theme.dimens
 
-/** Кнопка «ещё» на странице карточки. Без действий не показывается. */
+/** Кнопка «ещё» в правом верхнем углу страницы карточки и плеера. Без действий не показывается. */
 @Composable
 fun PageActionsMenu(
     actions: List<CardExtraAction>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onBackground
 ) {
     if (actions.isEmpty()) return
 
@@ -38,8 +40,8 @@ fun PageActionsMenu(
         ) {
             Icon(
                 imageVector = MoreVertIco,
-                modifier = Modifier.size(MaterialTheme.dimens.iconMedium),
-                tint = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.size(MaterialTheme.dimens.iconLarge),
+                tint = tint,
                 contentDescription = null
             )
         }

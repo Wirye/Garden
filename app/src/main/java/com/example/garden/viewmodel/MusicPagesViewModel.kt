@@ -101,6 +101,8 @@ class MusicPagesViewModel(
     private val matchingRepository: MatchingRepository
 ) : ViewModel() {
 
+    suspend fun getArtistAvatar(name: String): ImageData? = musicWebRepository.getArtistAvatar(name)
+
     // ───────────────────────────── артист ─────────────────────────────
 
     /** @param refresh запросить всё заново, а не брать запомненные ответы */

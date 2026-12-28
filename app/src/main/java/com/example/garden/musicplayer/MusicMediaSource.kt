@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -20,8 +21,8 @@ import com.example.garden.repository.stream.StreamRepository
 import com.example.garden.utils.audioLink
 import com.example.garden.utils.videoLink
 import com.example.garden.utils.youTubeVideoId
-import kotlinx.coroutines.runBlocking
 import java.io.File
+import kotlinx.coroutines.runBlocking
 
 private const val STREAM_SCHEME = "gardenstream"
 private const val AUDIO = "audio"
@@ -49,8 +50,10 @@ fun createMusicMediaSourceFactory(context: Context, streamRepository: StreamRepo
             .setHttpRequestHeaders(dataSpec.httpRequestHeaders + source.headers)
             .build()
     }
+    val http = DefaultHttpDataSource.Factory()
+    val dataSources = DefaultDataSource.Factory(context) { ChunkedDataSource(http.createDataSource()) }
     return DefaultMediaSourceFactory(context)
-        .setDataSourceFactory(ResolvingDataSource.Factory(DefaultDataSource.Factory(context), resolver))
+        .setDataSourceFactory(ResolvingDataSource.Factory(dataSources, resolver))
 }
 
 private fun streamUri(kind: String, videoId: String): Uri =

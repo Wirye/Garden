@@ -61,6 +61,9 @@ class MusicPlaybackService : MediaSessionService() {
     private var retriedId: String? = null
     private var skippedInRow = 0
 
+    /** До трека дошла сама очередь: только такой можно пропустить, если он не открылся */
+    private var isReachedByQueue = false
+
     override fun onCreate() {
         super.onCreate()
 
@@ -121,6 +124,7 @@ class MusicPlaybackService : MediaSessionService() {
         flushListened()
         retriedId = null
         skippedInRow = 0
+        isReachedByQueue = false
         player.setMediaItems(items, index, positionMs)
         player.prepare()
         prefetchNext()
@@ -164,6 +168,7 @@ class MusicPlaybackService : MediaSessionService() {
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) return // это сделал load()
+            isReachedByQueue = reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK || skippedInRow > 0
             val id = mediaItem?.mediaId?.toLongOrNull() ?: return
             onTrackStarted()
             app.queueRepository.onCurrentChanged(id)
@@ -213,7 +218,8 @@ class MusicPlaybackService : MediaSessionService() {
         }
 
         app.messages.show(if (videoId != null) R.string.musicErrorStream else R.string.musicErrorFile)
-        if (player.hasNextMediaItem() && skippedInRow < MAX_SKIPPED_IN_ROW) {
+        // трек выбрал человек: вместо него ничего не включаем
+        if (isReachedByQueue && player.hasNextMediaItem() && skippedInRow < MAX_SKIPPED_IN_ROW) {
             skippedInRow++
             player.seekToNextMediaItem()
             player.prepare()
