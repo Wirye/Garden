@@ -11,6 +11,7 @@ import com.example.garden.repository.lyrics.LyricsRepositoryImpl
 import com.example.garden.repository.matching.MatchingRepository
 import com.example.garden.repository.matching.MatchingRepositoryImpl
 import com.example.garden.repository.music.MusicWebRepository
+import com.example.garden.repository.music.createLoggingHttpClient
 import com.example.garden.repository.music.MusicWebRepositoryImpl
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.objects.ObjectRepositoryImpl
@@ -40,7 +41,11 @@ class App: Application() {
     val settingsManager by lazy { SettingsManager(context = this) }
 
     private val listenBrainzClient by lazy {
-        ListenBrainzClient(UserAgent, tokenProvider = { authManager.getListenBrainzToken() })
+        ListenBrainzClient(
+            userAgent = UserAgent,
+            customHttpClient = createLoggingHttpClient("ListenBrainz"),
+            tokenProvider = { authManager.getListenBrainzToken() }
+        )
     }
 
     val objectRepository: ObjectRepository by lazy {

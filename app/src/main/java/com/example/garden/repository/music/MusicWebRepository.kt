@@ -24,6 +24,15 @@ interface MusicWebRepository {
     suspend fun searchAlbums(query: String, limit: Int = 15): Result<List<ObjectEntity>>
     suspend fun searchArtists(query: String, limit: Int = 15): Result<List<ObjectEntity>>
 
+    /** MBID артиста с таким именем, а если их несколько, самого популярного. null, если такого нет */
+    suspend fun findArtistMbid(name: String, except: Collection<String> = emptyList()): Result<String?>
+
+    /** Кого из артистов слушают больше всех; null, если это неизвестно */
+    suspend fun pickMostListened(artistMbids: List<String>): String?
+
+    /** Забыть сохранённые ответы, в запросе которых был [text]: имя или MBID. Нужно, чтобы обновить страницу */
+    fun forget(text: String)
+
     /** Кандидаты для сопоставления локального трека */
     suspend fun findRecordings(name: String, artistName: String?, artistMbid: String? = null): Result<List<Recording>>
     suspend fun findReleaseGroups(name: String, artistName: String?): Result<List<ReleaseGroup>>

@@ -24,8 +24,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -56,6 +60,7 @@ import com.example.garden.ui.utils.isNull
  * Общий макет альбома и плейлиста: обложка, название, кнопки и пронумерованный список.
  * На широком экране шапка стоит слева, а список прокручивается справа.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TracksPageContent(
     title: String,
@@ -63,6 +68,10 @@ fun TracksPageContent(
     image: ImageData,
     cards: List<ObjectData.Card>,
     isLoading: Boolean,
+    isFailed: Boolean = false,
+    isRefreshing: Boolean = false,
+    /** null, если на странице нет ничего из сети */
+    onRefresh: (() -> Unit)? = null,
     isPlayEnabled: Boolean,
     artist: ObjectData.Card.Artist? = null,
     favourite: Boolean?,
@@ -116,6 +125,8 @@ fun TracksPageContent(
         )
     }
 
+    val pullState = rememberPullToRefreshState()
+    val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     val list: @Composable (Modifier, PaddingValues, showHeader: Boolean) -> Unit = { modifier, padding, showHeader ->
         LazyColumn(
@@ -148,6 +159,13 @@ fun TracksPageContent(
 
             item(key = "footer") {
                 Footer(cards = cards, isLoading = isLoading)
+                if (isFailed && !isLoading && onRefresh != null) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(enabled = !isRefreshing, onClick = onRefresh) {
+                            Text(text = stringResource(R.string.loadErrorRetry))
+                        }
+                    }
+                }
             }
         }
     }
@@ -157,6 +175,15 @@ fun TracksPageContent(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .blockGestures()
+            .pullToRefresh(
+                isRefreshing = isRefreshing,
+                state = pullState,
+                enabled = onRefresh != null,
+                onRefresh = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onRefresh?.invoke()
+                }
+            )
             .drawBehind {
                 drawRect(
                     Brush.radialGradient(
@@ -205,6 +232,16 @@ fun TracksPageContent(
                     .fillMaxSize(),
                 PaddingValues(start = start, end = end, top = top + topBarHeight, bottom = bottom),
                 true
+            )
+        }
+
+        if (onRefresh != null) {
+            ShapesPullToRefreshIndicator(
+                state = pullState,
+                isRefreshing = isRefreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = topInset)
             )
         }
 

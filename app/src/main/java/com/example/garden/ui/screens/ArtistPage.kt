@@ -19,8 +19,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,12 +33,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.garden.Layer
 import com.example.garden.R
 import com.example.garden.database.entities.CardSize
@@ -51,6 +56,7 @@ import com.example.garden.ui.components.PageActionsMenu
 import com.example.garden.ui.components.PlayAndFavouriteButtons
 import com.example.garden.ui.components.SectionHeader
 import com.example.garden.ui.components.ShapesLoadingIndicator
+import com.example.garden.ui.components.ShapesPullToRefreshIndicator
 import com.example.garden.ui.components.TrackRow
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
@@ -58,6 +64,7 @@ import com.example.garden.ui.theme.windowInfo
 import com.example.garden.ui.theme.windowSizeClass
 import com.example.garden.ui.utils.blockGestures
 import com.example.garden.ui.utils.rememberSavedCard
+import com.example.garden.ui.utils.rememberWebPage
 import com.example.garden.ui.utils.toDp
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.isUnavailable
@@ -71,6 +78,7 @@ import kotlinx.coroutines.launch
 private const val TOP_TRACKS_ON_PAGE = 5
 private const val ALBUMS_ON_PAGE = 20
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArtistPage(
     layer: Layer.ArtistPage,
@@ -85,6 +93,7 @@ fun ArtistPage(
 ) {
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     val topInsetPx = WindowInsets.safeDrawing.getTop(density)
     val rightInsetPx = WindowInsets.safeDrawing.getRight(density, LocalLayoutDirection.current)
@@ -103,8 +112,12 @@ fun ArtistPage(
 
     val card = mainViewModel.rememberSavedCard(layer.card)
     // избранное на содержимое страницы не влияет, поэтому не должно её перезагружать
-    val state by remember(card.copy(favourite = false)) { musicPagesViewModel.getArtistPage(card) }
-        .collectAsStateWithLifecycle(initialValue = ArtistPageState(image = card.image))
+    val page = rememberWebPage(
+        key = card.copy(favourite = false),
+        initial = ArtistPageState(image = card.image)
+    ) { refresh -> musicPagesViewModel.getArtistPage(card, refresh) }
+    val state = page.state
+    val pullState = rememberPullToRefreshState()
 
     val start = MaterialTheme.spacing.screenHorizontal + leftInset
     val end = MaterialTheme.spacing.screenHorizontal + rightInset
@@ -119,7 +132,16 @@ fun ArtistPage(
     ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .pullToRefresh(
+                    isRefreshing = page.isRefreshing,
+                    state = pullState,
+                    onRefresh = {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        page.refresh()
+                    }
+                ),
             contentPadding = PaddingValues(bottom = bottomInset + MaterialTheme.spacing.extraLarge)
         ) {
             item(key = "header") {
@@ -242,6 +264,19 @@ fun ArtistPage(
                         contentAlignment = Alignment.Center
                     ) { ShapesLoadingIndicator() }
                 }
+            } else if (state.isFailed) {
+                item(key = "failed") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = MaterialTheme.spacing.extraLarge),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        TextButton(enabled = !page.isRefreshing, onClick = { page.refresh() }) {
+                            Text(text = stringResource(R.string.loadErrorRetry))
+                        }
+                    }
+                }
             } else if (state.tracks.isEmpty() && state.albums.isEmpty() && state.singles.isEmpty()) {
                 item(key = "nothingIsHere") {
                     Text(
@@ -256,6 +291,14 @@ fun ArtistPage(
                 }
             }
         }
+
+        ShapesPullToRefreshIndicator(
+            state = pullState,
+            isRefreshing = page.isRefreshing,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topInset)
+        )
 
         Box(
             modifier = Modifier

@@ -1051,6 +1051,9 @@ private fun LayerContent(
                     layer = layer,
                     musicPagesViewModel = musicPagesViewModel,
                     closePage = closeLayer,
+                    onRefresh = { source ->
+                        if (source is WatchAllSource.Carousel) mainViewModel.updateCollection(source.collectionType)
+                    },
                     onOpenCard = { openCard(it) },
                     onEditCard = { card ->
                         val source = layer.source as? WatchAllSource.Carousel ?: return@WatchAllPage

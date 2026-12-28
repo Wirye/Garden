@@ -1,6 +1,5 @@
 package com.example.garden.viewmodel
 
-import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +11,7 @@ import com.example.garden.R
 import com.example.garden.database.entities.ArtistType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.EntitySourceType
+import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.musicplayer.artistRefs
@@ -19,16 +19,16 @@ import com.example.garden.musicplayer.formatArtistRef
 import com.example.garden.repository.artists.ArtistsRepository
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.repository.objects.ObjectRepository
+import com.example.garden.ui.utils.isNull
 import com.example.garden.utils.asReadOnly
 import com.example.garden.utils.matching.mergeLocalAndWeb
+import com.example.garden.utils.matching.normalizeForMatch
 import com.example.garden.utils.search.buildFuzzyFtsQuery
 import com.example.garden.utils.toMusicCard
 import com.example.garden.utils.toObjectEntity
 import com.example.garden.utils.withCoverFallback
 import com.github.wirye.anilibriakt.model.Title
 import com.github.wirye.mangaDexKt.model.Manga
-import com.github.wirye.musicBrainzkt.exception.MusicBrainzException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,22 +45,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
-import java.util.concurrent.TimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
 
 private const val SEARCH_LIMIT = 15
 
 /** Сколько ждать полные данные карточки из MusicBrainz */
 private val MUSIC_CARD_TIMEOUT = 25.seconds
 
-private const val MB_MAX_ATTEMPTS = 3
-
-/** Время на одну попытку. Сюда входит и очередь библиотеки: она отправляет не больше запроса в 1,5 секунды */
-private val MB_ATTEMPT_TIMEOUT = 15.seconds
 
 data class SearchSection(
     @StringRes val titleId: Int,
@@ -201,66 +195,17 @@ class SearchViewModel(
 
     // ───────────────────────────── MusicBrainz ─────────────────────────────
 
-    // В musicBrainz-kt параметр code не является свойством исключения.
-    // Извлекаем статус только у ServerErrorException, не из произвольного текста ответа.
-    private val mbStatusPattern = Regex("""\b[45]\d{2}\b""")
-
-    // Пауза после перегрузки общая для всех поисков и сохраняется при смене поисковой строки.
-    private var mbResumeAt = TimeSource.Monotonic.markNow()
-
+    /** Повторы и таймауты здесь не нужны: ими занимается [MusicWebRepository] */
     private fun searchMusicBrainzFlow(
         queries: Flow<Pair<String, Boolean>>,
         elementType: ElementType
     ): Flow<ListSearchState> = searchFlow(queries, timeout = null) { query ->
         when (elementType) {
-            ElementType.MusicCard -> retryMusicBrainz("recording") { musicWebRepository.searchTracks(query, SEARCH_LIMIT) }
-            ElementType.AlbumCard -> retryMusicBrainz("release-group") { musicWebRepository.searchAlbums(query, SEARCH_LIMIT) }
-            ElementType.ArtistCard -> retryMusicBrainz("artist") { musicWebRepository.searchArtists(query, SEARCH_LIMIT) }
+            ElementType.MusicCard -> musicWebRepository.searchTracks(query, SEARCH_LIMIT)
+            ElementType.AlbumCard -> musicWebRepository.searchAlbums(query, SEARCH_LIMIT)
+            ElementType.ArtistCard -> musicWebRepository.searchArtists(query, SEARCH_LIMIT)
             else -> Result.success(emptyList())
         }
-    }
-
-    /**
-     * До [MB_MAX_ATTEMPTS] попыток, если сбой временный: нет связи, таймаут, перегрузка сервера.
-     * Успешный ответ, в том числе с нулём совпадений, не повторяется.
-     */
-    private suspend fun <T : Any> retryMusicBrainz(name: String, request: suspend () -> Result<T>): Result<T> {
-        var lastError: Exception? = null
-        for (attempt in 1..MB_MAX_ATTEMPTS) {
-            // Пока ждём, другой поиск может продлить паузу.
-            while (mbResumeAt.hasNotPassedNow()) delay(-mbResumeAt.elapsedNow())
-
-            val error = try {
-                val value = withTimeoutOrNull(MB_ATTEMPT_TIMEOUT) { request().getOrThrow() } ?: throw TimeoutException()
-                return Result.success(value)
-            } catch (e: Exception) {
-                // Отменили сам поиск: выходим. Отмена, пришедшая изнутри HTTP-клиента, это обычный сбой.
-                currentCoroutineContext().ensureActive()
-                e
-            }
-            lastError = error
-
-            val status = if (error is MusicBrainzException.ServerErrorException) {
-                mbStatusPattern.find(error.message.orEmpty())?.value?.toIntOrNull()
-            } else null
-            val isTransient = when (status) {
-                408, 429, 500, 502, 503, 504 -> true
-                null -> error is IOException || error is TimeoutException || error is CancellationException
-                else -> false
-            }
-            val reason = status?.let { "HTTP $it" } ?: error.javaClass.simpleName
-            Log.w("MusicBrainz", "$name attempt=$attempt/$MB_MAX_ATTEMPTS $reason, transient=$isTransient")
-
-            if (!isTransient) break
-            if (status == 429 || status == 503) {
-                // При превышении частоты MusicBrainz отклоняет все запросы, поэтому ждут все поиски.
-                val until = TimeSource.Monotonic.markNow() + (2 * attempt).seconds
-                if (until > mbResumeAt) mbResumeAt = until
-            } else if (attempt < MB_MAX_ATTEMPTS) {
-                delay(attempt.seconds)
-            }
-        }
-        return Result.failure(lastError ?: TimeoutException())
     }
 
     // ───────────────────────────── общий поиск ─────────────────────────────
@@ -296,24 +241,27 @@ class SearchViewModel(
             }
         }
 
-    /** Аватарки в MusicBrainz нет: карточки показываются сразу, а картинки из Deezer дописываются по одной. */
+    /** Имя → картинка. Живёт дольше одного поиска, чтобы аватарки не мигали при каждом обновлении разделов */
+    private val avatars = ConcurrentHashMap<String, ImageData>()
+
+    /** Одноимённых артистов бывает много (Ado): того, кого слушают больше всех, ставим первым, как только узнаем. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val artistsSearchFlow: Flow<ListSearchState> =
         searchMusicBrainzFlow(globalSearchQuery, ElementType.ArtistCard)
             .transformLatest { state ->
                 emit(state)
-                if (state is ListSearchState.Success) {
-                    val items = state.items.toMutableList()
-                    items.indices.forEach { index ->
-                        val artist = items[index].info as? ObjectData.Card.Artist ?: return@forEach
-                        val avatar = musicWebRepository.getArtistAvatar(artist.name) ?: return@forEach
-                        items[index] = items[index].copy(info = artist.copy(image = avatar))
-                        emit(ListSearchState.Success(items.toList()))
-                    }
-                }
+                if (state !is ListSearchState.Success) return@transformLatest
+
+                val query = globalSearchQuery.value.first.normalizeForMatch()
+                val namesakes = state.items.filter { it.name.normalizeForMatch() == query }.mapNotNull { it.externalId }
+                if (namesakes.size < 2) return@transformLatest
+
+                val popular = musicWebRepository.pickMostListened(namesakes) ?: return@transformLatest
+                emit(ListSearchState.Success(state.items.sortedByDescending { it.externalId == popular }))
             }
 
     /** Разделы результатов: по типам, а не по источникам. Плейлисты бывают только локальные. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     val searchSections: Flow<List<SearchSection>> = combine(
         localSearchFlow,
         combine(
@@ -332,7 +280,37 @@ class SearchViewModel(
             section(ElementType.MangaCard, R.string.Manga, local, manga),
             section(ElementType.PlaylistCard, R.string.searchPlaylists, local, web = ListSearchState.Empty)
         )
-    }.conflate()
+    }.conflate().transformLatest { sections ->
+        emit(sections.withKnownAvatars())
+        // картинок артистов в MusicBrainz нет: они приходят из Deezer по одной, и у локальных карточек тоже
+        sections.artistsWithoutImage().forEach { artist ->
+            if (avatars.containsKey(artist.name.normalizeForMatch())) return@forEach
+            avatars[artist.name.normalizeForMatch()] = musicWebRepository.getArtistAvatar(artist.name) ?: return@forEach
+            emit(sections.withKnownAvatars())
+        }
+    }
+
+    /** Deezer ищет по имени, поэтому из одноимённых артистов картинка достаётся только первому, самому популярному. */
+    private fun List<SearchSection>.artistsWithoutImage(): List<ObjectData.Card.Artist> =
+        flatMap { it.cards }.filterIsInstance<ObjectData.Card.Artist>()
+            .filter { it.artistType == ArtistType.Music }
+            .distinctBy { it.name.normalizeForMatch() }
+            .filter { it.image.isNull() }
+
+    private fun List<SearchSection>.withKnownAvatars(): List<SearchSection> {
+        val found = artistsWithoutImage()
+            .mapNotNull { artist -> avatars[artist.name.normalizeForMatch()]?.let { artist.id to it } }
+            .toMap()
+        if (found.isEmpty()) return this
+        return map { section ->
+            section.copy(
+                cards = section.cards.map { card ->
+                    val avatar = found[card.id]
+                    if (card is ObjectData.Card.Artist && avatar != null) card.copy(image = avatar) else card
+                }
+            )
+        }
+    }
 
     private suspend fun section(
         type: ElementType,

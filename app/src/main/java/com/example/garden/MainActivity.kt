@@ -37,6 +37,7 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.PlayListType
 import com.example.garden.database.entities.SizeType
+import com.example.garden.repository.music.createLoggingHttpClient
 import com.example.garden.repository.artists.ArtistsRepository
 import com.example.garden.repository.artists.ArtistsRepositoryImpl
 import com.example.garden.repository.auth.AuthRepositoryImpl
@@ -296,7 +297,7 @@ var AniLibriaClient: AniLibriaClient =
     AniLibriaClient(UserAgent)
 
 val MusicBrainzClient: MusicBrainzClient =
-    MusicBrainzClient(UserAgent)
+    MusicBrainzClient(UserAgent, customHttpClient = createLoggingHttpClient("MusicBrainz"))
 
 val LrclibClient: LrclibClient =
     LrclibClient(UserAgent)

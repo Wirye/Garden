@@ -1,11 +1,8 @@
 package com.example.garden.ui.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.garden.Layer
 import com.example.garden.R
 import com.example.garden.database.entities.ObjectData
@@ -15,6 +12,7 @@ import com.example.garden.ui.components.TracksPageContent
 import com.example.garden.ui.utils.albumTypeNameId
 import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.rememberSavedCard
+import com.example.garden.ui.utils.rememberWebPage
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.isUnavailable
 import com.example.garden.utils.toLongId
@@ -38,8 +36,11 @@ fun AlbumPage(
 
     val card = mainViewModel.rememberSavedCard(layer.card)
     // избранное на содержимое страницы не влияет, поэтому не должно её перезагружать
-    val state by remember(card.copy(favourite = false)) { musicPagesViewModel.getAlbumPage(card) }
-        .collectAsStateWithLifecycle(initialValue = AlbumPageState(album = card))
+    val page = rememberWebPage(
+        key = card.copy(favourite = false),
+        initial = AlbumPageState(album = card)
+    ) { refresh -> musicPagesViewModel.getAlbumPage(card, refresh) }
+    val state = page.state
 
     val album = state.album
     val artist = state.artist
@@ -54,6 +55,9 @@ fun AlbumPage(
         image = album.image,
         cards = state.tracks,
         isLoading = state.isLoading,
+        isFailed = state.isFailed,
+        isRefreshing = page.isRefreshing,
+        onRefresh = page::refresh,
         isPlayEnabled = state.tracks.any { !it.isUnavailable },
         artist = artist,
         favourite = card.favourite.takeIf { card.id.isLocalId() },

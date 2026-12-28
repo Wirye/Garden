@@ -47,6 +47,12 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        jniLibs {
+            // yt-dlp запускает Python и QuickJS как обычные файлы, поэтому они должны быть распакованы при установке
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
@@ -119,5 +125,6 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.media3.session)
     implementation(libs.listenBrainz.kt)
+    implementation(libs.ktor.client.core)
     implementation(libs.youtubedl.android)
 }

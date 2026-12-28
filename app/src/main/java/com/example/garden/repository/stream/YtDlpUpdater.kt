@@ -44,11 +44,12 @@ class YtDlpUpdater(
     /** @return true: установлена новая версия, false: [currentVersion] и есть последняя */
     suspend fun update(currentVersion: String?): Boolean {
         for (attempt in 1..MAX_ATTEMPTS) {
+            Log.d(YT_DLP_LOG_TAG, "Попытка $attempt/$MAX_ATTEMPTS, сейчас стоит ${currentVersion ?: "неизвестная версия"}")
             try {
                 return runInterruptible(Dispatchers.IO) { tryUpdate(currentVersion) }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
-                Log.w("YtDlpUpdater", "attempt=$attempt/$MAX_ATTEMPTS $e")
+                Log.w(YT_DLP_LOG_TAG, "Попытка $attempt/$MAX_ATTEMPTS не удалась, ${e.javaClass.simpleName}: ${e.message}")
                 if (attempt == MAX_ATTEMPTS || !e.isTransient()) throw e
             }
             delay(attempt.seconds)
@@ -61,18 +62,22 @@ class YtDlpUpdater(
 
     private fun tryUpdate(currentVersion: String?): Boolean {
         val version = getLatestVersion()
+        Log.d(YT_DLP_LOG_TAG, "1/4 последняя версия на GitHub: $version")
         if (version == currentVersion) return false
 
         val expected = getChecksum(version)
+        Log.d(YT_DLP_LOG_TAG, "2/4 контрольная сумма получена: $expected")
         val downloaded = File(binary.parentFile, "$BINARY_NAME.new")
         try {
             val actual = download("$releasesUrl/download/$version/$BINARY_NAME", downloaded)
+            Log.d(YT_DLP_LOG_TAG, "3/4 скачано ${downloaded.length()} байт, сумма ${if (actual == expected) "совпала" else "НЕ совпала"}")
             if (actual != expected) throw IOException("Контрольная сумма не совпала: $actual вместо $expected")
             // старая версия остаётся рабочей до последнего момента
             Files.move(
                 downloaded.toPath(), binary.toPath(),
                 StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
             )
+            Log.d(YT_DLP_LOG_TAG, "4/4 файл заменён: $binary")
         } finally {
             downloaded.delete()
         }
@@ -128,6 +133,7 @@ class YtDlpUpdater(
             connection.readTimeout = READ_TIMEOUT_MS
             connection.instanceFollowRedirects = followRedirects
             val code = connection.responseCode
+            Log.d(YT_DLP_LOG_TAG, "GET $url → HTTP $code")
             if (code >= 400) throw HttpStatusException(code, url)
             return read(connection)
         } finally {

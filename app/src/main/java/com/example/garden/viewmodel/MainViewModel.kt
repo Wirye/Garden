@@ -190,6 +190,11 @@ class MainViewModel(
         applicationScope.launch { webObjectsUpdater.removeFromCollection(collectionType, card) }
     }
 
+    /** Собрать системный список заново */
+    fun updateCollection(collectionType: CollectionType) {
+        applicationScope.launch { webObjectsUpdater.update(collectionType) }
+    }
+
     /** Избранное изменилось: здесь или в аккаунте AniLibria */
     fun onFavouritesChanged() {
         applicationScope.launch { webObjectsUpdater.update(CollectionType.Favourites) }

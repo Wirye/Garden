@@ -419,6 +419,6 @@
     <string name="settingsYtDlpError">Не удалось обновить yt-dlp. Проверьте интернет</string>
     <string name="listenBrainzTokenNeeded">ListenBrainz не принял запрос без токена. Добавьте его в настройках, чтобы видеть популярное</string>
 
-    <string name="settingsYtDlpErrorEngine">Ошибка Engine</string>
-    <string name="settingsYtDlpErrorOther">Странная ошибка</string>
+    <string name="settingsYtDlpErrorEngine">Ошибка Engine: %1$s</string>
+    <string name="settingsYtDlpErrorOther">Странная ошибка: %1$s</string>
 </resources>
