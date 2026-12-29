@@ -17,7 +17,6 @@ import com.example.garden.database.dao.HistoryDao
 import com.example.garden.database.dao.ObjectDataDao
 import com.example.garden.database.dao.ObjectLinkDao
 import com.example.garden.database.dao.RecentQueriesDao
-import com.example.garden.database.dao.SkipMarksDao
 import com.example.garden.database.dao.TrackLinkDao
 import com.example.garden.database.dao.WebObjectDataDao
 import com.example.garden.database.entities.ArtistAvatarEntity
@@ -28,7 +27,6 @@ import com.example.garden.database.entities.ObjectFtsEntity
 import com.example.garden.database.entities.ObjectLinkEntity
 import com.example.garden.database.entities.RecentQueriesEntity
 import com.example.garden.database.entities.ResolvedObjectEntity
-import com.example.garden.database.entities.SkipMarksEntity
 import com.example.garden.database.entities.TrackLinkEntity
 import com.example.garden.database.entities.WebObjectEntity
 
@@ -41,12 +39,11 @@ import com.example.garden.database.entities.WebObjectEntity
         WebObjectEntity::class,
         HistoryEntity::class,
         DownloadEntity::class,
-        SkipMarksEntity::class,
         TrackLinkEntity::class,
         ArtistAvatarEntity::class,
     ],
     views = [ResolvedObjectEntity::class],
-    version = 53,
+    version = 54,
     exportSchema = false
 )
 @TypeConverters(
@@ -65,7 +62,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun webObjectDataDao(): WebObjectDataDao
     abstract fun historyDao(): HistoryDao
     abstract fun downloadDao(): DownloadDao
-    abstract fun skipMarksDao(): SkipMarksDao
     abstract fun trackLinkDao(): TrackLinkDao
     abstract fun artistAvatarDao(): ArtistAvatarDao
 
@@ -91,7 +87,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "garden_beta.db"
             )
-                .addMigrations(MIGRATION_51_52, MIGRATION_52_53)
+                .addMigrations(MIGRATION_51_52, MIGRATION_52_53, MIGRATION_53_54)
                 .fallbackToDestructiveMigrationOnDowngrade(true)
                 .fallbackToDestructiveMigration(true)
                 .build()

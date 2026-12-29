@@ -11,4 +11,3 @@ data class SkipMarks(
     fun find(positionMs: Long): SkipRange? =
         listOfNotNull(opening, ending).firstOrNull { positionMs >= it.startMs && positionMs < it.endMs }
 }
-

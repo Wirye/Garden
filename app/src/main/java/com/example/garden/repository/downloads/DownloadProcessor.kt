@@ -12,17 +12,15 @@ import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.saved.SavedCardsRepository
-import com.example.garden.repository.skipMarks.SkipMarksRepository
 import com.example.garden.repository.stream.StreamRepository
 import com.example.garden.utils.youTubeVideoId
 import com.github.wirye.anilibriakt.AniLibriaClient
 import com.github.wirye.mangaDexKt.MangaDexClient
 import com.github.wirye.mangaDexKt.model.ImageQuality
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.lastOrNull
-import kotlinx.coroutines.withContext
 
 /** Лучшее качество, которое скачивается. Серия в 1080p занимает примерно вдвое больше, чем в 720p */
 private const val MAX_VIDEO_HEIGHT = 1080
@@ -34,7 +32,6 @@ class DownloadProcessor(
     private val objectRepository: ObjectRepository,
     private val savedCardsRepository: SavedCardsRepository,
     private val streamRepository: StreamRepository,
-    private val skipMarksRepository: SkipMarksRepository,
     private val aniLibria: () -> AniLibriaClient,
     private val mangaDex: () -> MangaDexClient,
     private val getDurationMs: suspend (path: String) -> Long
@@ -95,8 +92,6 @@ class DownloadProcessor(
             downloadFile(link, directory, onProgress)
         }
 
-        val marks = if (web != null) skipMarksRepository.getMarks(link).lastOrNull() else null
-
         // плейлисту нужны сегменты, лежащие рядом, поэтому переезжает вся папка
         val isPlaylist = file.extension == "m3u8"
         val name = "episode_${target.position}_${download.id}"
@@ -106,8 +101,6 @@ class DownloadProcessor(
             name = if (isPlaylist) name else "$name.${file.extension}"
         ) { saved ->
             val localLink = LinkData.Device(if (isPlaylist) File(saved, file.name).path else saved.path)
-            // у файла таймкоды те же, что были у серии в сети
-            marks?.let { skipMarksRepository.save(localLink, it) }
             objectRepository.updateInfo(download.cardId) { card ->
                 (card as? ObjectData.Card.Anime)?.withEpisode(target, localLink)
             }

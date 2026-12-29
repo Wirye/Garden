@@ -10,7 +10,4 @@ interface SkipMarksRepository {
      * @return null, пока таймкоды неизвестны. Для файла они могут появиться позже, прямо во время просмотра
      */
     fun getMarks(link: LinkData): Flow<SkipMarks?>
-
-    /** Запомнить таймкоды файла, если они известны заранее */
-    suspend fun save(link: LinkData.Device, marks: SkipMarks)
 }

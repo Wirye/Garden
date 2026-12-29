@@ -50,3 +50,7 @@ val MIGRATION_52_53 = object : Migration(52, 53) {
         )
     }
 }
+
+val MIGRATION_53_54 = object : Migration(53, 54) {
+    override fun migrate(db: SupportSQLiteDatabase) {}
+}

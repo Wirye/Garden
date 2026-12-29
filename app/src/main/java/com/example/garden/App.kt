@@ -145,12 +145,10 @@ class App : Application(), ImageLoaderFactory {
     /** ИИ, который ищет опенинг и эндинг в файлах, подключается здесь: detector = ... */
     val skipMarksRepository: SkipMarksRepository by lazy {
         SkipMarksRepositoryImpl(
-            dao = database.skipMarksDao(),
             scope = applicationScope,
             getWebMarks = { episodeId ->
                 aniLibriaRetry.run("skipMarks $episodeId") { aniLibriaHttpClient.getAniLibriaSkipMarks(episodeId) }
-            },
-            detector = null
+            }
         )
     }
 
@@ -179,7 +177,6 @@ class App : Application(), ImageLoaderFactory {
                 objectRepository = objectRepository,
                 savedCardsRepository = savedCardsRepository,
                 streamRepository = streamRepository,
-                skipMarksRepository = skipMarksRepository,
                 aniLibria = { AniLibriaClient },
                 mangaDex = { MangaDexClient },
                 getDurationMs = { path -> getMediaDuration(path) }
