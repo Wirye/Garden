@@ -4,6 +4,7 @@ import android.util.Log
 import android.util.LruCache
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectEntity
+import com.example.garden.musicplayer.ArtistRef
 import com.example.garden.utils.UserMessages
 import com.example.garden.utils.albumCoverUrl
 import com.example.garden.utils.earliestOfficial
@@ -16,6 +17,7 @@ import com.example.garden.utils.toAlbumCard
 import com.example.garden.utils.toArtistRefs
 import com.example.garden.utils.toMusicCard
 import com.example.garden.utils.toObjectEntity
+import com.example.garden.utils.youTubeChannel
 import com.example.garden.utils.youTubeUrl
 import com.github.wirye.listenBrainzkt.ListenBrainzClient
 import com.github.wirye.listenBrainzkt.exception.ListenBrainzException
@@ -111,6 +113,14 @@ class MusicWebRepositoryImpl(
 
     private val cache = LruCache<String, Any>(CACHE_SIZE)
     private val locks = ConcurrentHashMap<String, Mutex>()
+
+    /** Клипы треков, у которых нет своей ссылки: MBID трека → MBID записи-клипа. Пришли вместе с альбомом или артистом */
+    private val clips = ConcurrentHashMap<String, String>()
+
+    private fun rememberClip(recording: Recording) {
+        if (recording.relations.youTubeUrl() != null) return
+        recording.relations.musicVideoRecordingId()?.let { clips[recording.id] = it }
+    }
 
     private val musicBrainzRetry = RequestRetry("MusicBrainz")
     private val listenBrainzRetry = RequestRetry("ListenBrainz")
@@ -259,10 +269,13 @@ class MusicWebRepositoryImpl(
         musicBrainz("artist $mbid") {
             lookup.getArtist(
                 mbid = mbid,
-                include = setOf(ArtistInclude.ALIASES, ArtistInclude.GENRES)
+                include = setOf(ArtistInclude.ALIASES, ArtistInclude.GENRES, ArtistInclude.URL_RELS)
             )
         }
     }
+
+    override suspend fun getYouTubeChannel(mbid: String): Result<String?> =
+        getArtist(mbid).map { it.relations.youTubeChannel() }
 
     override suspend fun getAlbum(mbid: String): Result<WebAlbum> = cached("album:$mbid") {
         runCatching {
@@ -294,6 +307,7 @@ class MusicWebRepositoryImpl(
             val tracks = release?.media.orEmpty().flatMap { it.allTracks.orEmpty() }
                 .mapNotNull { track ->
                     val recording = track.recording ?: return@mapNotNull null
+                    rememberClip(recording)
                     val card = recording.toMusicCard(linksLoaded = true)
                     card.copy(
                         name = track.title ?: card.name,
@@ -315,10 +329,20 @@ class MusicWebRepositoryImpl(
                     include = setOf(RecordingInclude.ARTIST_CREDITS, RecordingInclude.GENRES),
                     limit = PAGE_SIZE,
                     offset = offset,
-                    relations = setOf(RelationInclude.URL_RELS)
+                    relations = setOf(RelationInclude.URL_RELS, RelationInclude.RECORDING_RELS)
                 )
-            }
+            }.map { page -> page.copy(items = page.items.withClipLinks().onEach(::rememberClip)) }
         }
+
+    /** Клипы самого артиста часто приходят на той же странице: их ссылки достаются трекам без новых запросов */
+    private fun List<Recording>.withClipLinks(): List<Recording> {
+        val byId = associateBy { it.id }
+        return map { recording ->
+            if (recording.relations.youTubeUrl() != null) return@map recording
+            val clip = recording.relations.musicVideoRecordingId()?.let { byId[it] } ?: return@map recording
+            recording.copy(relations = recording.relations.orEmpty() + clip.relations.orEmpty().filter { it.url != null })
+        }
+    }
 
     override suspend fun getArtistReleaseGroups(mbid: String, offset: Int): Result<SearchResult<ReleaseGroup>> =
         cached("artistReleaseGroups:$mbid:$offset") {
@@ -396,6 +420,13 @@ class MusicWebRepositoryImpl(
             if (it is ListenBrainzException.UnauthorizedException) messages.listenBrainzTokenNeeded()
         }
 
+    override suspend fun getRecordingArtists(recordingMbids: List<String>): Map<String, List<ArtistRef>> =
+        getMetadata(recordingMbids).mapValues { (_, metadata) ->
+            metadata.artist?.artists.orEmpty().mapNotNull { artist ->
+                artist.name?.takeIf { it.isNotBlank() }?.let { ArtistRef(it, artist.artistMbid) }
+            }
+        }.filterValues { it.isNotEmpty() }
+
     override suspend fun getRecordingCovers(recordingMbids: List<String>): Map<String, ImageData> =
         getMetadata(recordingMbids).mapNotNull { (mbid, metadata) ->
             val release = metadata.release ?: return@mapNotNull null
@@ -406,6 +437,7 @@ class MusicWebRepositoryImpl(
         }.toMap()
 
     override suspend fun findYouTubeUrl(recordingMbid: String): Result<String?> {
+        clips[recordingMbid]?.let { clip -> return getRecording(clip).map { it.relations.youTubeUrl() } }
         val recording = getRecording(recordingMbid).getOrElse { return Result.failure(it) }
         recording.relations.youTubeUrl()?.let { return Result.success(it) }
         val videoId = recording.relations.musicVideoRecordingId() ?: return Result.success(null)

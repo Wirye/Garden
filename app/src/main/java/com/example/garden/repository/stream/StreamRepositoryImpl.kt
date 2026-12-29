@@ -3,6 +3,7 @@ package com.example.garden.repository.stream
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.example.garden.repository.downloads.DownloadProgress
 import com.example.garden.utils.isOnline
 import com.example.garden.utils.youTubeUrl
 import com.yausername.youtubedl_android.YoutubeDL
@@ -183,6 +184,8 @@ class StreamRepositoryImpl(
         val error = when {
             e is StreamException -> e
             details != null && isSignInError(details) -> StreamException.SignInRequired(isBotCheckError(details), e)
+            // YouTube ответил, значит, сеть ни при чём
+            details != null && isVideoGoneError(details) -> StreamException.VideoGone(details, e)
             !context.isOnline() -> StreamException.NoNetwork()
             else -> StreamException.Unavailable(details, e)
         }
@@ -256,9 +259,9 @@ class StreamRepositoryImpl(
     override suspend fun downloadAudio(
         videoId: String,
         directory: File,
-        onProgress: (Float) -> Unit
+        onProgress: (DownloadProgress) -> Unit
     ): Result<File> = catching("downloadAudio $videoId", DOWNLOAD_ATTEMPTS) {
-        execute(youTubeUrl(videoId), onProgress = { percent, _, _ -> onProgress((percent / 100f).coerceIn(0f, 1f)) }) {
+        execute(youTubeUrl(videoId), onProgress = { percent, _, line -> onProgress(parseDownloadProgress(percent, line)) }) {
             addOption("--no-playlist")
             addOption("--no-mtime")
             // без ffmpeg дорожку не склеить и не перепаковать, поэтому берём готовую
@@ -277,6 +280,16 @@ class StreamRepositoryImpl(
         }
         json.decodeFromString(YtDlpPlaylist.serializer(), output).toAlbum()
             ?: throw StreamException.Unavailable("в альбоме нет треков")
+    }
+
+    override suspend fun getChannelAvatar(channelUrl: String): Result<String?> = catching("getChannelAvatar $channelUrl") {
+        val output = execute(channelUrl) {
+            addOption("--flat-playlist")
+            // сам список видео не нужен
+            addOption("--playlist-items", "0")
+            addOption("--dump-single-json")
+        }
+        json.decodeFromString(YtDlpPlaylist.serializer(), output).avatarUrl()
     }
 
     override fun prefetch(videoId: String) {

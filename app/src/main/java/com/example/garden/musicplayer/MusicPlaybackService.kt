@@ -68,7 +68,7 @@ class MusicPlaybackService : MediaSessionService() {
         super.onCreate()
 
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(createMusicMediaSourceFactory(this, app.streamRepository))
+            .setMediaSourceFactory(createMusicMediaSourceFactory(this, app.streamRepository, app.musicCache))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -160,7 +160,9 @@ class MusicPlaybackService : MediaSessionService() {
     /** ExoPlayer предзагружает следующий трек сам, но ссылку для него лучше получить раньше: yt-dlp небыстрый */
     private fun prefetchNext() {
         val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET } ?: return
-        player.getMediaItemAt(next).localConfiguration?.uri?.streamVideoId()?.let(app.streamRepository::prefetch)
+        val videoId = player.getMediaItemAt(next).localConfiguration?.uri?.streamVideoId() ?: return
+        // сохранённому целиком треку ссылка не нужна
+        if (app.musicCache.findComplete(StreamKind.Audio, videoId) == null) app.streamRepository.prefetch(videoId)
     }
 
     // ───────────────────────────── события плеера ─────────────────────────────
@@ -195,9 +197,9 @@ class MusicPlaybackService : MediaSessionService() {
         val videoId = item.localConfiguration?.uri?.streamVideoId()
 
         // Сети нет: остаёмся на треке, повторит кнопка воспроизведения
-        val isNetworkError = streamError is StreamException.NoNetwork ||
+        val isNetworkError = streamError is StreamException.NoNetwork || streamError == null && (
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
         if (isNetworkError) {
             app.messages.show(R.string.musicErrorNoNetwork)
             return
@@ -213,11 +215,21 @@ class MusicPlaybackService : MediaSessionService() {
         if (videoId != null && streamError == null && retriedId != item.mediaId) {
             retriedId = item.mediaId
             app.streamRepository.invalidate(videoId)
+            // испорчен сам файл, а не ссылка на него
+            if (error.errorCode in PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED) {
+                app.musicCache.remove(videoId)
+            }
             player.prepare()
             return
         }
 
-        app.messages.show(if (videoId != null) R.string.musicErrorStream else R.string.musicErrorFile)
+        app.messages.show(
+            when {
+                streamError is StreamException.VideoGone -> R.string.musicErrorUnavailable
+                videoId != null -> R.string.musicErrorStream
+                else -> R.string.musicErrorFile
+            }
+        )
         // трек выбрал человек: вместо него ничего не включаем
         if (isReachedByQueue && player.hasNextMediaItem() && skippedInRow < MAX_SKIPPED_IN_ROW) {
             skippedInRow++

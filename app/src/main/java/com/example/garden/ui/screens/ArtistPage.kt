@@ -65,6 +65,7 @@ import com.example.garden.ui.theme.windowSizeClass
 import com.example.garden.ui.utils.blockGestures
 import com.example.garden.ui.utils.rememberSavedCard
 import com.example.garden.ui.utils.rememberWebPage
+import com.example.garden.ui.utils.rememberWithKnownLinks
 import com.example.garden.ui.utils.toDp
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.isUnavailable
@@ -118,6 +119,7 @@ fun ArtistPage(
         initial = ArtistPageState(image = card.image)
     ) { refresh -> musicPagesViewModel.getArtistPage(card, refresh) }
     val state = page.state
+    val tracks = musicPagesViewModel.rememberWithKnownLinks(state.tracks)
     val pullState = rememberPullToRefreshState()
 
     val start = MaterialTheme.spacing.screenHorizontal + leftInset
@@ -191,9 +193,9 @@ fun ArtistPage(
                     modifier = sectionModifier
                         .padding(vertical = MaterialTheme.spacing.medium)
                         .widthIn(max = MaterialTheme.dimens.pageHeaderPaneMaxWidth),
-                    isPlayEnabled = state.tracks.any { !it.isUnavailable },
+                    isPlayEnabled = tracks.any { !it.isUnavailable },
                     favourite = card.favourite.takeIf { card.id.isLocalId() },
-                    onPlay = { onPlay(state.tracks) },
+                    onPlay = { onPlay(tracks) },
                     onFavourite = {
                         coroutineScope.launch {
                             mainViewModel.updateFavourite(card.id.toLongId(), !card.favourite)
@@ -203,7 +205,7 @@ fun ArtistPage(
                 )
             }
 
-            if (state.tracks.isNotEmpty()) {
+            if (tracks.isNotEmpty()) {
                 item(key = "tracksTitle") {
                     val title = stringResource(R.string.topTracks)
                     SectionHeader(
@@ -214,7 +216,7 @@ fun ArtistPage(
                 }
 
                 itemsIndexed(
-                    items = state.tracks.take(TOP_TRACKS_ON_PAGE),
+                    items = tracks.take(TOP_TRACKS_ON_PAGE),
                     key = { index, _ -> "track_$index" },
                     contentType = { _, _ -> "track" }
                 ) { _, track ->
@@ -278,7 +280,7 @@ fun ArtistPage(
                         }
                     }
                 }
-            } else if (state.tracks.isEmpty() && state.albums.isEmpty() && state.singles.isEmpty()) {
+            } else if (tracks.isEmpty() && state.albums.isEmpty() && state.singles.isEmpty()) {
                 item(key = "nothingIsHere") {
                     Text(
                         text = stringResource(R.string.nothingIsHere),

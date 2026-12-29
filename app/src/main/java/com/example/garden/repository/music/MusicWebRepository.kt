@@ -3,6 +3,7 @@ package com.example.garden.repository.music
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
+import com.example.garden.musicplayer.ArtistRef
 import com.github.wirye.listenBrainzkt.model.RadioArtist
 import com.github.wirye.listenBrainzkt.model.TagRadioRecording
 import com.github.wirye.listenBrainzkt.model.TopRecording
@@ -42,6 +43,9 @@ interface MusicWebRepository {
 
     suspend fun getRecording(mbid: String): Result<Recording>
     suspend fun getArtist(mbid: String): Result<Artist>
+
+    /** Канал артиста на YouTube или null, если в MusicBrainz его нет */
+    suspend fun getYouTubeChannel(mbid: String): Result<String?>
     suspend fun getAlbum(mbid: String): Result<WebAlbum>
 
     /** До 100 записей артиста сразу со ссылками */
@@ -54,6 +58,9 @@ interface MusicWebRepository {
     suspend fun getTopReleaseGroups(artistMbid: String): Result<List<TopReleaseGroup>>
     suspend fun getArtistRadio(artistMbid: String): Result<List<RadioArtist>>
     suspend fun getTagsRadio(tags: List<String>): Result<List<TagRadioRecording>>
+
+    /** Исполнители записей по отдельности: в статистике ListenBrainz они слиты в одну строку вида «A & B» */
+    suspend fun getRecordingArtists(recordingMbids: List<String>): Map<String, List<ArtistRef>>
 
     /** Обложки сразу для многих записей; у кого обложки нет, того нет и в ответе */
     suspend fun getRecordingCovers(recordingMbids: List<String>): Map<String, ImageData>

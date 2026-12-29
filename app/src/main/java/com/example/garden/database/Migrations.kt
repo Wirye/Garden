@@ -29,3 +29,24 @@ val MIGRATION_51_52 = object : Migration(51, 52) {
         )
     }
 }
+
+/** Ссылки на YouTube для треков без карточек и аватарки каналов. */
+val MIGRATION_52_53 = object : Migration(52, 53) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `track_links` (" +
+                    "`mbid` TEXT NOT NULL, " +
+                    "`url` TEXT, " +
+                    "`isManual` INTEGER NOT NULL, " +
+                    "`savedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`mbid`))"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `artist_avatars` (" +
+                    "`mbid` TEXT NOT NULL, " +
+                    "`url` TEXT, " +
+                    "`savedAt` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`mbid`))"
+        )
+    }
+}

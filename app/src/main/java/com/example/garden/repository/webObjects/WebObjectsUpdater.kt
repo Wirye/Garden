@@ -13,6 +13,7 @@ import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.EntitySourceType
 import com.example.garden.database.entities.HistoryEntity
+import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.WebObjectEntity
@@ -276,6 +277,16 @@ class WebObjectsUpdater(
                 dao.insertAll(listOf(card).toQueueRows(position)).first()
             }
         }
+
+    /** Ссылку трека поменяли: очередь помнит ту, что была при запуске */
+    suspend fun setLinkInQueue(externalId: String, link: LinkData) = locks.getValue(CollectionType.Queue).withLock {
+        db.withTransaction {
+            val rows = dao.getAll(CollectionType.Queue).filter { it.externalId == externalId }
+            dao.update(rows.mapNotNull { row ->
+                (row.info as? ObjectData.Card.Music)?.let { row.copy(info = it.copy(song = link)) }
+            })
+        }
+    }
 
     suspend fun moveInQueue(id: Long, toIndex: Int) = locks.getValue(CollectionType.Queue).withLock {
         db.withTransaction {

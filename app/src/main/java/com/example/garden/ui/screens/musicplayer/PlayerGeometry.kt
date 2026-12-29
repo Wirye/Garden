@@ -135,19 +135,24 @@ fun computeArtworkZoom(
     )
 }
 
-/** contentAspect = null → картинка заполняет квадрат; иначе видео этой пропорции внутри квадрата. */
+/** Размер картинки внутри рамки: null заполняет её целиком, видео вписано с сохранением пропорции. */
+private fun contentSize(base: Rect, contentAspect: Float?): Size = when {
+    contentAspect == null -> base.size
+    contentAspect >= base.width / base.height -> Size(base.width, base.width / contentAspect)
+    else -> Size(base.height * contentAspect, base.height)
+}
+
 fun artworkZoomFor(base: Rect, screenWidthPx: Float, contentAspect: Float?): ArtworkZoom {
-    val contentW = base.width
-    val contentH = if (contentAspect != null) base.width / contentAspect else base.height
-    return computeArtworkZoom(screenWidthPx, base.center.x, base.center.y, contentW, contentH)
+    val content = contentSize(base, contentAspect)
+    return computeArtworkZoom(screenWidthPx, base.center.x, base.center.y, content.width, content.height)
 }
 
 fun computeTwoPaneArtworkZoom(frame: Rect, contentWidth: Float, contentHeight: Float): ArtworkZoom =
     ArtworkZoom(frame, max(frame.width / contentWidth, frame.height / contentHeight))
 
 fun twoPaneArtworkZoomFor(base: Rect, frame: Rect, contentAspect: Float?): ArtworkZoom {
-    val contentH = if (contentAspect != null) base.width / contentAspect else base.height
-    return computeTwoPaneArtworkZoom(frame, base.width, contentH)
+    val content = contentSize(base, contentAspect)
+    return computeTwoPaneArtworkZoom(frame, content.width, content.height)
 }
 
 // ───────────── панели «Далее» / «Текст» ─────────────

@@ -42,7 +42,7 @@ import com.example.garden.repository.artists.ArtistsRepository
 import com.example.garden.repository.artists.ArtistsRepositoryImpl
 import com.example.garden.repository.auth.AuthRepositoryImpl
 import com.example.garden.repository.downloads.DownloadPlanner
-import com.example.garden.repository.music.createLoggingHttpClient
+import com.example.garden.repository.music.createMusicBrainzHttpClient
 import com.example.garden.repository.objectLinks.ObjectLinksRepositoryImpl
 import com.example.garden.repository.objects.ObjectRepositoryImpl
 import com.example.garden.repository.recentQueries.RecentQueriesRepositoryImpl
@@ -127,6 +127,8 @@ sealed class Layer(
         var cardsList: List<Long>,
         var horizontalVideo: LinkData? = null,
         var song: LinkData? = null,
+        /** Откуда скачан трек. Не редактируется */
+        val sourceLink: LinkData? = null,
         var carouselType: CarouselType,
         var playlistType: PlayListType,
         var anilibriaCardId: Long? = null,
@@ -312,7 +314,7 @@ var AniLibriaClient: AniLibriaClient =
     AniLibriaClient(UserAgent)
 
 val MusicBrainzClient: MusicBrainzClient =
-    MusicBrainzClient(UserAgent, customHttpClient = createLoggingHttpClient("MusicBrainz"))
+    MusicBrainzClient(UserAgent, customHttpClient = createMusicBrainzHttpClient())
 
 val LrclibClient: LrclibClient =
     LrclibClient(UserAgent)
@@ -386,7 +388,8 @@ class MainActivity : ComponentActivity() {
         SearchViewModel(
             objectRepository = repository,
             artistsRepository = artistRepository,
-            musicWebRepository = app.musicWebRepository
+            musicWebRepository = app.musicWebRepository,
+            trackLinks = app.trackLinkRepository
         )
     }
 
@@ -408,7 +411,9 @@ class MainActivity : ComponentActivity() {
                 objectRepository = repository,
                 webObjectsRepository = webObjectsRepository,
                 musicWebRepository = app.musicWebRepository,
-                matchingRepository = app.matchingRepository
+                matchingRepository = app.matchingRepository,
+                trackLinks = app.trackLinkRepository,
+                artistAvatars = app.artistAvatarRepository
             )
         }
     }
@@ -430,8 +435,9 @@ class MainActivity : ComponentActivity() {
             DownloadsViewModel(
                 repository = app.downloadRepository,
                 savedCardsRepository = app.savedCardsRepository,
+                exporter = app.trackExporter,
                 planner = DownloadPlanner(
-                    musicWebRepository = app.musicWebRepository,
+                    trackLinks = app.trackLinkRepository,
                     aniLibria = { AniLibriaClient },
                     mangaDex = { MangaDexClient },
                     getAlbumTracks = { album ->
@@ -461,6 +467,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             app.applicationScope.launch { app.webObjectsUpdater.updateAll() }
             app.applicationScope.launch { app.downloadRepository.cleanUp() }
+            app.applicationScope.launch {
+                app.trackLinkRepository.deleteOld()
+                app.artistAvatarRepository.deleteOld()
+            }
             importShared(intent)
         }
         /**/

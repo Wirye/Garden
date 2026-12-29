@@ -28,6 +28,22 @@ fun String.youTubeVideoId(): String? {
     return id?.takeIf { VIDEO_ID.matches(it) }
 }
 
+private val NOT_CHANNELS = setOf("watch", "shorts", "embed", "live", "v", "playlist", "results", "browse", "search", "feed")
+
+/** Ссылка на канал в виде, который понимает yt-dlp, или null. */
+fun String.youTubeChannelUrl(): String? {
+    val uri = runCatching { URI(trim()) }.getOrNull() ?: return null
+    if (uri.host?.lowercase()?.removePrefix("www.") !in YOUTUBE_HOSTS) return null
+    val segments = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
+    val first = segments.firstOrNull() ?: return null
+    val path = when {
+        first in setOf("channel", "c", "user") -> "$first/${segments.getOrNull(1) ?: return null}"
+        first in NOT_CHANNELS -> return null
+        else -> first // @имя или старый короткий адрес
+    }
+    return "https://www.youtube.com/$path"
+}
+
 fun youTubeUrl(videoId: String): String = "https://www.youtube.com/watch?v=$videoId"
 
 fun LinkData?.youTubeVideoId(): String? = (this as? LinkData.Url)?.url?.youTubeVideoId()

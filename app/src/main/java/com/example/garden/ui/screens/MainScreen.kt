@@ -87,11 +87,14 @@ import com.example.garden.database.entities.CarouselType
 import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.LayoutType
+import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.PageType
 import com.example.garden.database.entities.PlayListType
 import com.example.garden.database.entities.SizeType
+import com.example.garden.musicplayer.artistNames
 import com.example.garden.musicplayer.parseArtistRef
+import com.example.garden.repository.downloads.downloadedFile
 import com.example.garden.repository.queue.QueueSource
 import com.example.garden.ui.components.AniLibriaReLoginAskBottomSheet
 import com.example.garden.ui.components.CardChoice
@@ -101,11 +104,14 @@ import com.example.garden.ui.components.DownloadDialogs
 import com.example.garden.ui.components.MainPageBottomBar
 import com.example.garden.ui.components.MainPageTopBar
 import com.example.garden.ui.components.PageChildsEdit
+import com.example.garden.ui.components.YouTubePickerBottomSheet
 import com.example.garden.ui.components.icons.AddIco
 import com.example.garden.ui.components.icons.DownloadIco2
 import com.example.garden.ui.components.icons.EditIco
+import com.example.garden.ui.components.icons.ExportIco
 import com.example.garden.ui.components.icons.EyeOffIco
 import com.example.garden.ui.components.icons.FolderIco
+import com.example.garden.ui.components.icons.LinkIco
 import com.example.garden.ui.components.icons.LinkOffIco
 import com.example.garden.ui.components.icons.PlaylistPlayIco
 import com.example.garden.ui.components.icons.SaveIco
@@ -123,6 +129,7 @@ import com.example.garden.ui.utils.toLayerCreateCardPage
 import com.example.garden.ui.utils.toLayerCreateCarouselPage
 import com.example.garden.ui.utils.toObjectData
 import com.example.garden.utils.UserMessages
+import com.example.garden.utils.audioLink
 import com.example.garden.utils.canBeDownloaded
 import com.example.garden.utils.getElementType
 import com.example.garden.utils.isAutoLinked
@@ -414,7 +421,9 @@ fun MainScreen(
                                         ?.let { mainViewModel.getRootObjectById(it.toLongId()) as? ObjectData.Card.Music }
                                     downloadsViewModel.download(saved ?: track)
                                 }
-                            }
+                            },
+                            exportAction(track) { downloadsViewModel.export(track) },
+                            changeLinkAction(track) { musicPlayerViewModel.changeCurrentLink(track) }
                         )
                     },
                     onToggleFavourite = { track ->
@@ -428,6 +437,15 @@ fun MainScreen(
                 if (downloads.isNotEmpty()) RequestNotificationPermissionOnce()
 
                 DownloadDialogs(downloadsViewModel)
+
+                val linkRequest by musicPlayerViewModel.linkRequest.collectAsStateWithLifecycle()
+                linkRequest?.let { request ->
+                    YouTubePickerBottomSheet(
+                        query = (request.card.artistNames() + request.card.name).joinToString(" "),
+                        onPick = musicPlayerViewModel::onLinkPicked,
+                        onDismiss = musicPlayerViewModel::dismissLinkRequest
+                    )
+                }
 
                 Box {
                     if (isReLoginSheetVisible) {
@@ -462,6 +480,16 @@ private fun downloadAction(card: ObjectData.Card, onClick: () -> Unit): CardExtr
     if (!card.canBeDownloaded) null
     else CardExtraAction(titleId = R.string.download, icon = DownloadIco2, onClick = onClick)
 
+/** null: в данных приложения файла этого трека нет */
+private fun exportAction(card: ObjectData.Card, onClick: () -> Unit): CardExtraAction? =
+    if ((card as? ObjectData.Card.Music)?.downloadedFile == null) null
+    else CardExtraAction(titleId = R.string.exportTrack, icon = ExportIco, onClick = onClick)
+
+/** null: трек играет из файла, и ссылка ему не нужна */
+private fun changeLinkAction(card: ObjectData.Card, onClick: () -> Unit): CardExtraAction? =
+    if (card !is ObjectData.Card.Music || card.audioLink() is LinkData.Device) null
+    else CardExtraAction(titleId = R.string.changeLink, icon = LinkIco, onClick = onClick)
+
 val LocalLayerIndex = compositionLocalOf { 0 }
 
 @Composable
@@ -494,10 +522,13 @@ private fun LayerContent(
         layersViewModel.openLayer(MusicPlayer(card = card))
     }
 
-    /** Играть список с [startIndex], а если его нет, с первого трека, который можно проиграть. */
+    fun playTrack(card: ObjectData.Card.Music, source: QueueSource) =
+        musicPlayerViewModel.playTrack(card, source) { layersViewModel.openLayer(MusicPlayer(card = it)) }
+
+    /** Играть именно трек [startIndex], а если его нет, с первого, который можно проиграть. */
     fun playTracks(tracks: List<ObjectData.Card.Music>, startIndex: Int?, source: QueueSource) {
-        val candidates = if (startIndex != null) listOf(tracks[startIndex]) else tracks.filter { !it.isUnavailable }
-        playFirst(candidates) { source }
+        if (startIndex != null) playTrack(tracks[startIndex], source)
+        else playFirst(tracks.filter { !it.isUnavailable }) { source }
     }
 
     suspend fun <T : ObjectData.Card> findLocalVersion(card: T): ObjectData.Card? = when {
@@ -532,7 +563,7 @@ private fun LayerContent(
                 is ObjectData.Card.Playlist -> layersViewModel.openLayer(PlaylistPage(card = card))
 
                 is ObjectData.Card.Music -> {
-                    playFirst(listOf(card)) { QueueSource.Single }
+                    playTrack(card, QueueSource.Single)
                     // прослушивание засчитывает сервис, а не нажатие
                     return@launch
                 }
@@ -567,6 +598,13 @@ private fun LayerContent(
             coroutineScope.launch {
                 // в карусели может лежать ссылка на карточку, а меняется всегда оригинал
                 downloadsViewModel.download(findLocalVersion(card) ?: card)
+            }
+        }?.let(::add)
+        exportAction(card) { downloadsViewModel.export(card as ObjectData.Card.Music) }?.let(::add)
+        changeLinkAction(card) {
+            coroutineScope.launch {
+                val current = (findLocalVersion(card) ?: card) as? ObjectData.Card.Music ?: return@launch
+                musicPlayerViewModel.changeLink(current) { layersViewModel.openLayer(MusicPlayer(card = it)) }
             }
         }?.let(::add)
         if (card.isAutoLinked) {

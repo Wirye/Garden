@@ -48,11 +48,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import coil.network.HttpException
 import coil.request.ImageRequest
 import com.example.garden.LocalCustomColors
 import com.example.garden.R
 import com.example.garden.database.entities.ImageData
+import com.example.garden.musicplayer.DEFAULT_VIDEO_ASPECT
 import com.example.garden.musicplayer.MusicVideoSurface
+import com.example.garden.musicplayer.rememberVideoAspect
 import com.example.garden.ui.components.AppAsyncImage
 import com.example.garden.ui.utils.dataForModel
 import com.example.garden.ui.utils.dynamicPadding
@@ -63,13 +66,13 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.geometry.lerp as lerpRect
 
-private const val VIDEO_ASPECT = 16f / 9f
 private class SeekFlash(val forward: Boolean, val id: Int)
 
 /**
  * Единственная обложка плеера. Лежит внутри карточки хоста и едет между мини / развёрнутым / капсулой.
  * Все прямоугольники в координатах КАРТОЧКИ (хост сам вычитает её верхний левый угол).
  *
+ * @param onImageMissing по адресу картинки ничего нет
  * @param baseRect  рамка без зума
  * @param zoom      0..1, прогресс зума
  * @param zoomSpec  формула зума текущего режима: (рамка без зума, пропорция видео или null) -> рамка и масштаб
@@ -95,6 +98,7 @@ fun SharedPlayerArtwork(
     onTap: () -> Unit,
     onSeekBy: (deltaMs: Long) -> Unit,
     onSwipe: (next: Boolean) -> Unit,
+    onImageMissing: (ImageData) -> Unit,
     modifier: Modifier = Modifier,
     bannerPadding: () -> Float,
     scrimFraction: Float = ZOOM_SCRIM_FRACTION,
@@ -106,7 +110,8 @@ fun SharedPlayerArtwork(
     var flashCounter by remember { mutableIntStateOf(0) }
 
     val hasVideo = videoPlayer != null
-    val zoomFor: (Rect) -> ArtworkZoom = { base -> zoomSpec(base, if (hasVideo) VIDEO_ASPECT else null) }
+    val videoAspect = videoPlayer?.let { rememberVideoAspect(it) }
+    val zoomFor: (Rect) -> ArtworkZoom = { base -> zoomSpec(base, videoAspect?.value) }
     val frame: () -> Rect = {
         val base = baseRect()
         val z = zoom()
@@ -201,10 +206,20 @@ fun SharedPlayerArtwork(
             contentAlignment = Alignment.Center
         ) {
             if (videoPlayer != null) {
-                MusicVideoSurface(player = videoPlayer, modifier = Modifier.fillMaxSize(), bannerPadding)
+                MusicVideoSurface(
+                    player = videoPlayer,
+                    aspect = videoAspect?.value ?: DEFAULT_VIDEO_ASPECT,
+                    modifier = Modifier.fillMaxSize(),
+                    bannerPadding = bannerPadding
+                )
             } else {
                 Crossfade(targetState = image, animationSpec = tween(300), label = "artworkCrossfade") {
-                    ArtworkImage(it, Modifier.fillMaxSize(), bannerPadding = bannerPadding)
+                    ArtworkImage(
+                        image = it,
+                        modifier = Modifier.fillMaxSize(),
+                        bannerPadding = bannerPadding,
+                        onMissing = onImageMissing
+                    )
                 }
             }
         }
@@ -260,7 +275,13 @@ private fun easedScrim(color: Color, strength: Float, fromOpaque: Boolean): Arra
  * Для миниатюр (строки очереди) передавай маленький maxSizePx.
  */
 @Composable
-internal fun ArtworkImage(image: ImageData?, modifier: Modifier, maxSizePx: Int = 1440, bannerPadding: () -> Float) {
+internal fun ArtworkImage(
+    image: ImageData?,
+    modifier: Modifier,
+    maxSizePx: Int = 1440,
+    bannerPadding: () -> Float,
+    onMissing: (ImageData) -> Unit = {}
+) {
     if (image == null || image is ImageData.Resource) {
         AppAsyncImage(imageData = image, modifier = modifier)
     } else {
@@ -274,6 +295,10 @@ internal fun ArtworkImage(image: ImageData?, modifier: Modifier, maxSizePx: Int 
             contentScale = ContentScale.Crop,
             placeholder = ColorPainter(LocalCustomColors.current.placeholder),
             error = ColorPainter(LocalCustomColors.current.placeholder),
+            onError = { state ->
+                // без сети картинка просто не загрузилась, а 404 значит, что её нет
+                if ((state.result.throwable as? HttpException)?.response?.code == 404) onMissing(image)
+            },
             modifier = modifier
                 .dynamicPadding(bannerPadding)
         )

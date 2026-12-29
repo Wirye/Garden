@@ -68,6 +68,7 @@ class YouTubeImporter(
                 when (e) {
                     is StreamException.NoNetwork -> R.string.musicErrorNoNetwork
                     is StreamException.SignInRequired -> R.string.musicErrorSignIn
+                    is StreamException.VideoGone -> R.string.musicErrorUnavailable
                     else -> R.string.shareFailed
                 }
             )

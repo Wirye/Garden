@@ -24,8 +24,8 @@ sealed interface DownloadResult {
 interface DownloadRepository {
     val downloads: Flow<List<DownloadEntity>>
 
-    /** Доля от 0 до 1 по id загрузки. Живёт в памяти: писать каждый процент в БД незачем */
-    val progress: StateFlow<Map<Long, Float>>
+    /** По id загрузки. Живёт в памяти: писать каждый процент в БД незачем */
+    val progress: StateFlow<Map<Long, DownloadProgress>>
 
     /** @param cardId локальная карточка-оригинал */
     suspend fun enqueue(cardId: Long, elementType: ElementType, title: String, requests: List<DownloadRequest>)

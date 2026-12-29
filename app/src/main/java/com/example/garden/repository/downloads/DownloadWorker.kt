@@ -56,7 +56,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             repository.progress
                 .map { it[download.id] }
                 .sample(1.seconds)
-                .map { progress -> progress?.let { (it * 100).roundToInt() } }
+                .map { progress -> progress?.let { (it.fraction * 100).roundToInt() } }
                 .distinctUntilChanged()
                 .collect { showNotification(download, it) }
         }

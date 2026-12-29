@@ -14,11 +14,13 @@ import com.example.garden.database.entities.EntitySourceType
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
+import com.example.garden.database.entities.TrackLinkEntity
 import com.example.garden.musicplayer.artistRefs
 import com.example.garden.musicplayer.formatArtistRef
 import com.example.garden.repository.artists.ArtistsRepository
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.repository.objects.ObjectRepository
+import com.example.garden.repository.trackLinks.TrackLinkRepository
 import com.example.garden.ui.utils.isNull
 import com.example.garden.utils.asReadOnly
 import com.example.garden.utils.matching.mergeLocalAndWeb
@@ -27,6 +29,7 @@ import com.example.garden.utils.search.buildFuzzyFtsQuery
 import com.example.garden.utils.toMusicCard
 import com.example.garden.utils.toObjectEntity
 import com.example.garden.utils.withCoverFallback
+import com.example.garden.utils.withKnownLink
 import com.github.wirye.anilibriakt.model.Title
 import com.github.wirye.mangaDexKt.model.Manga
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,7 +89,8 @@ private data class SearchArtistsState(
 class SearchViewModel(
     private val objectRepository: ObjectRepository,
     private val artistsRepository: ArtistsRepository,
-    private val musicWebRepository: MusicWebRepository
+    private val musicWebRepository: MusicWebRepository,
+    private val trackLinks: TrackLinkRepository
 ) : ViewModel() {
 
     private val searchCardsQuery = MutableStateFlow(SearchCardsState("", false, emptyList()))
@@ -270,10 +274,11 @@ class SearchViewModel(
             searchMusicBrainzFlow(globalSearchQuery, ElementType.AlbumCard),
             searchFlow(globalSearchQuery, search = ::searchAniLibria),
             searchFlow(globalSearchQuery, search = ::searchMangaDex)
-        ) { it.toList() }
-    ) { local, (tracks, artists, albums, anime, manga) ->
+        ) { it.toList() },
+        trackLinks.links
+    ) { local, (tracks, artists, albums, anime, manga), links ->
         listOf(
-            section(ElementType.MusicCard, R.string.searchTracks, local, tracks),
+            section(ElementType.MusicCard, R.string.searchTracks, local, tracks).withKnownLinks(links),
             section(ElementType.ArtistCard, R.string.searchArtists, local, artists),
             section(ElementType.AlbumCard, R.string.searchAlbums, local, albums),
             section(ElementType.AnimeCard, R.string.Anime, local, anime),
@@ -333,6 +338,9 @@ class SearchViewModel(
             isIdle = local is ListSearchState.Idle
         )
     }
+
+    private fun SearchSection.withKnownLinks(links: Map<String, TrackLinkEntity>): SearchSection =
+        copy(cards = cards.map { it.withKnownLink(links) })
 
     /** Если артист сохранён, его имя показываем так, как оно записано у пользователя. */
     private suspend fun List<ObjectData.Card>.withLocalAuthors(): List<ObjectData.Card> {

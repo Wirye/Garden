@@ -6,7 +6,7 @@ import com.example.garden.database.entities.DownloadTarget
 import com.example.garden.database.entities.EpisodeInfo
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
-import com.example.garden.repository.music.MusicWebRepository
+import com.example.garden.repository.trackLinks.TrackLinkRepository
 import com.example.garden.ui.utils.toEpisodeInfo
 import com.example.garden.utils.audioLink
 import com.example.garden.utils.getAllChapters
@@ -71,7 +71,7 @@ fun List<ChapterInfo>.toDownloadRequests(option: TranslationOption): List<Downlo
 
 /** Составляет список того, что есть в сети у карточки целиком. */
 class DownloadPlanner(
-    private val musicWebRepository: MusicWebRepository,
+    private val trackLinks: TrackLinkRepository,
     private val aniLibria: () -> AniLibriaClient,
     private val mangaDex: () -> MangaDexClient,
     /** Треки альбома: локальные вместе с веб */
@@ -95,10 +95,10 @@ class DownloadPlanner(
         getAlbumTracks(card).filter { it.audioLink() !is LinkData.Device }.map { findLink(it).getOrThrow() }
     }
 
-    /** Ссылка трека или, если её нет, та, что указана в MusicBrainz */
+    /** Ссылка трека или, если её нет, та, что указал пользователь или нашлась в MusicBrainz */
     suspend fun findLink(card: ObjectData.Card.Music): Result<TrackToDownload> {
-        card.audioLink()?.let { return Result.success(TrackToDownload(card, it)) }
+        trackLinks.withKnownLink(card).audioLink()?.let { return Result.success(TrackToDownload(card, it)) }
         val mbid = card.externalId?.takeIf { !card.isLinkChecked } ?: return Result.success(TrackToDownload(card, null))
-        return musicWebRepository.findYouTubeUrl(mbid).map { url -> TrackToDownload(card, url?.let { LinkData.Url(it) }) }
+        return trackLinks.find(mbid).map { url -> TrackToDownload(card, url?.let { LinkData.Url(it) }) }
     }
 }

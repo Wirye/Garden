@@ -2,13 +2,16 @@ package com.example.garden.repository.stream
 
 import java.io.File
 import java.io.IOException
+import com.example.garden.repository.downloads.DownloadProgress
 
 /** Сколько раз пробовать получить ссылку, пока человек ждёт, если YouTube просит доказать, что мы не бот */
 const val PLAY_ATTEMPTS = 3
 
 data class StreamSource(
     val url: String,
-    val headers: Map<String, String>
+    val headers: Map<String, String>,
+    /** Один и тот же у одного и того же файла, в отличие от [url] */
+    val formatId: String
 )
 
 /** Прямые ссылки на поток. Они временные: живут только в памяти, в БД их хранить нельзя. */
@@ -33,7 +36,11 @@ sealed class StreamException(message: String, cause: Throwable? = null) : IOExce
      */
     class SignInRequired(val isBotCheck: Boolean, cause: Throwable? = null) : StreamException("YouTube просит войти в аккаунт", cause)
 
-    /** Видео удалено, закрыто, либо yt-dlp устарел */
+    /** YouTube ответил, что такого видео нет: удалено, скрыто или закрыто для этой страны */
+    class VideoGone(details: String?, cause: Throwable? = null) :
+        StreamException("Трек недоступен: ${details.orEmpty()}", cause)
+
+    /** Поток не получен по другой причине: например, yt-dlp устарел */
     class Unavailable(details: String?, cause: Throwable? = null) :
         StreamException("Не удалось получить поток: ${details.orEmpty()}", cause)
 }
@@ -53,10 +60,13 @@ interface StreamRepository {
     fun invalidate(videoId: String)
 
     /** Скачать звук в папку [directory]. Недокачанный файл остаётся в ней, и следующий вызов его продолжит */
-    suspend fun downloadAudio(videoId: String, directory: File, onProgress: (Float) -> Unit): Result<File>
+    suspend fun downloadAudio(videoId: String, directory: File, onProgress: (DownloadProgress) -> Unit): Result<File>
 
     /** Список треков альбома YouTube Music. Сами видео при этом не запрашиваются */
     suspend fun getAlbum(url: String): Result<YouTubeAlbum>
+
+    /** Аватарка канала в исходном размере или null, если её нет */
+    suspend fun getChannelAvatar(channelUrl: String): Result<String?>
 
     suspend fun getYtDlpVersion(): String?
 

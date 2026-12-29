@@ -19,6 +19,7 @@ import androidx.media3.session.SessionToken
 import androidx.paging.cachedIn
 import com.example.garden.App
 import com.example.garden.R
+import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.musicplayer.ArtistRef
@@ -33,6 +34,8 @@ import com.example.garden.repository.queue.QueueEntry
 import com.example.garden.repository.queue.QueueSource
 import com.example.garden.ui.screens.musicplayer.MusicVideoSync
 import com.example.garden.ui.screens.musicplayer.PlayerQueueState
+import com.example.garden.ui.utils.isNull
+import com.example.garden.utils.findVideoFrame
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.matching.isSameAs
 import com.example.garden.utils.toLongId
@@ -57,6 +60,9 @@ private const val POSITION_POLL_MS = 250L
 
 /** Сколько треков проверять по кнопке «Играть»: ссылки в MusicBrainz ищутся не чаще раза в секунду */
 private const val MAX_PLAYABLE_PROBES = 10
+
+/** Трек, для которого пользователь сам ищет ссылку в YouTube Music. [onPicked] получает карточку уже со ссылкой */
+class LinkRequest(val card: ObjectData.Card.Music, val onPicked: (ObjectData.Card.Music) -> Unit)
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -84,6 +90,15 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private var enrichJob: Job? = null
     private var enrichedKey: String? = null
 
+    /** Кадры для треков без обложки. null: кадр ищется или его не удалось получить */
+    private val videoFrames = HashMap<LinkData, ImageData?>()
+
+    /** Обложки, которых по их адресу нет: у веб-треков адрес есть всегда, а картинка не всегда */
+    private val missingImages = HashSet<ImageData>()
+
+    private val _linkRequest = MutableStateFlow<LinkRequest?>(null)
+    val linkRequest: StateFlow<LinkRequest?> = _linkRequest.asStateFlow()
+
     private val pending = mutableListOf<(MediaController) -> Unit>()
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -99,12 +114,12 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     /** Видео, которое так и не открылось: пока играет этот трек, вместо него обложка */
     private var failedVideoUri: Uri? = null
-    private val mediaSourceFactory by lazy { createMusicMediaSourceFactory(application, app.streamRepository) }
+    private val mediaSourceFactory by lazy { createMusicMediaSourceFactory(application, app.streamRepository, app.musicCache) }
 
     private val _videoPlayer = MutableStateFlow<ExoPlayer?>(null)
     val videoPlayer: StateFlow<ExoPlayer?> = _videoPlayer.asStateFlow()
 
-    val queue = PlayerQueueState(queueRepository.getPaging().cachedIn(viewModelScope)).apply {
+    val queue = PlayerQueueState(queueRepository.getPaging().cachedIn(viewModelScope), queueRepository.isLoadingMore).apply {
         onItemClick = ::jumpTo
         onMoveFinished = { from, to ->
             items.getOrNull(to)?.let { viewModelScope.launch { queueRepository.move(it.id, to) } }
@@ -230,6 +245,61 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /** Запустить именно этот трек. Если ссылки нигде нет, её поищет сам пользователь. */
+    fun playTrack(
+        card: ObjectData.Card.Music,
+        source: QueueSource,
+        onStarted: (ObjectData.Card.Music) -> Unit
+    ) {
+        startJob?.cancel()
+        startJob = viewModelScope.launch {
+            val playable = resolveOrAsk(card) { playTrack(it, source, onStarted) } ?: return@launch
+            play(playable, source)
+            onStarted(playable)
+        }
+    }
+
+    /** null: играть пока нечего, и пользователь уже знает почему */
+    private suspend fun resolveOrAsk(
+        card: ObjectData.Card.Music,
+        onPicked: (ObjectData.Card.Music) -> Unit
+    ): ObjectData.Card.Music? = when (val result = queueRepository.resolvePlayable(card)) {
+        is PlayableResult.Success -> result.card
+        PlayableResult.NoLink -> null.also { askForLink(card, onPicked) }
+        PlayableResult.NetworkError -> null.also { app.messages.show(R.string.musicErrorNoNetwork) }
+    }
+
+    // ───────── своя ссылка ─────────
+
+    private fun askForLink(card: ObjectData.Card.Music, onPicked: (ObjectData.Card.Music) -> Unit) {
+        pause()
+        _linkRequest.value = LinkRequest(card, onPicked)
+    }
+
+    /** Ссылка есть, но ведёт не туда. После выбора новой трек запускается */
+    fun changeLink(card: ObjectData.Card.Music, onStarted: (ObjectData.Card.Music) -> Unit) =
+        askForLink(card) { playTrack(it, QueueSource.Single, onStarted) }
+
+    /** То же для играющего трека: очередь остаётся на месте */
+    fun changeCurrentLink(card: ObjectData.Card.Music) =
+        askForLink(card) { viewModelScope.launch { queueRepository.onLinkChanged(it) } }
+
+    fun onLinkPicked(videoId: String) {
+        val request = _linkRequest.value ?: return
+        _linkRequest.value = null
+        viewModelScope.launch {
+            val card = app.trackLinkRepository.setLink(request.card, videoId)
+            // клип, найденный для прежней ссылки, больше не подходит
+            listOfNotNull(card.id, card.externalId).forEach { foundVideos.remove(it) }
+            enrichedKey = null
+            request.onPicked(card)
+        }
+    }
+
+    fun dismissLinkRequest() {
+        _linkRequest.value = null
+    }
+
     fun playRadio(artist: ArtistRef, onStarted: (ObjectData.Card.Music) -> Unit) {
         startJob?.cancel()
         startJob = viewModelScope.launch {
@@ -264,14 +334,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
      */
     private fun play(card: ObjectData.Card.Music, source: QueueSource) {
         startingTrack = card
-        _state.value = MusicPlayerState(track = card, isBuffering = true)
+        _state.value = MusicPlayerState(track = card, videoFrame = videoFrameOf(card), isBuffering = true)
         // очередь загружает сервис: команда имеет смысл, только когда он уже создан
         whenConnected { viewModelScope.launch { queueRepository.start(card, source) } }
     }
 
     fun playNext(card: ObjectData.Card.Music) {
         viewModelScope.launch {
-            val playable = findPlayable(listOf(card)) ?: return@launch
+            val playable = resolveOrAsk(card, onPicked = ::playNext) ?: return@launch
             queueRepository.playNext(playable)
             app.messages.show(R.string.musicWillPlayNext)
         }
@@ -331,6 +401,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val hasVideo = track?.videoLink().hasPicture()
         _state.value = MusicPlayerState(
             track = track,
+            videoFrame = track?.let(::videoFrameOf),
             isPlaying = p.isPlaying,
             isBuffering = startingTrack != null || p.playbackState == Player.STATE_BUFFERING,
             durationMs = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L,
@@ -353,15 +424,35 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         horizontalVideo = horizontalVideo ?: foundVideos[enrichKey]
     )
 
+    /** Кадр вместо обложки, если её нет. Если кадр ещё не искали, он появится, когда найдётся. */
+    private fun videoFrameOf(card: ObjectData.Card.Music): ImageData? {
+        if (!card.image.isNull() && card.image !in missingImages) return null
+        val link = card.videoLink() ?: return null
+        if (link !in videoFrames) {
+            videoFrames[link] = null
+            viewModelScope.launch {
+                videoFrames[link] = findVideoFrame(getApplication(), link) ?: return@launch
+                controller?.let(::publish)
+            }
+        }
+        return videoFrames[link]
+    }
+
+    /** По адресу обложки ничего нет */
+    fun onImageMissing(image: ImageData) {
+        if (missingImages.add(image)) controller?.let(::publish)
+    }
+
     /** Файл пользователь выбрал сам, а ссылка может вести на видео без картинки */
     private fun LinkData?.hasPicture(): Boolean = when (this) {
         is LinkData.Device -> true
-        is LinkData.Url -> pictures[youTubeVideoId()] == true
+        is LinkData.Url -> youTubeVideoId()?.let { pictures[it] ?: app.musicCache.hasVideo(it) } == true
         else -> false
     }
 
     /** Потоки обычно уже получены для звука. null: узнать не удалось. */
     private suspend fun checkPicture(videoId: String): Boolean? = pictures[videoId]
+        ?: true.takeIf { app.musicCache.hasVideo(videoId) }
         ?: app.streamRepository.getStreams(videoId, attempts = 1).getOrNull()?.let { it.video != null }?.also { pictures[videoId] = it }
 
     /** Полная проверка играющего трека: пара в MusicBrainz, клип и текст. Один раз, когда известна длительность. */

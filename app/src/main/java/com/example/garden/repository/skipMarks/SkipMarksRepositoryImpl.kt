@@ -4,7 +4,6 @@ import android.util.Log
 import com.example.garden.database.dao.SkipMarksDao
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.SkipMarksEntity
-import com.github.wirye.anilibriakt.AniLibriaClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -20,7 +19,8 @@ class SkipMarksRepositoryImpl(
     private val dao: SkipMarksDao,
     /** Поиск продолжается, даже если плеер закрыли */
     private val scope: CoroutineScope,
-    private val aniLibria: () -> AniLibriaClient,
+    /** Таймкоды серии AniLibria по её id */
+    private val getWebMarks: suspend (episodeId: String) -> Result<SkipMarks>,
     /** null, пока искать таймкоды в файлах нечем */
     private val detector: SkipMarksDetector? = null
 ) : SkipMarksRepository {
@@ -31,7 +31,7 @@ class SkipMarksRepositoryImpl(
     override fun getMarks(link: LinkData): Flow<SkipMarks?> = when (link) {
         is LinkData.AniLibriaEpisode -> flow {
             emit(null)
-            emit(aniLibria().releases.episodes.getEpisode(link.id).getOrNull()?.toSkipMarks())
+            emit(getWebMarks(link.id).onFailure { Log.w("SkipMarks", "Таймкоды серии ${link.id}: ${it.message}") }.getOrNull())
         }
 
         is LinkData.Device -> flow {

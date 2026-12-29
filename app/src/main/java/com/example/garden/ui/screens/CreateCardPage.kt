@@ -132,6 +132,7 @@ import com.example.garden.ui.components.icons.MoreVertIco
 import com.example.garden.ui.components.icons.PauseIco
 import com.example.garden.ui.components.icons.PlayArrowFilledIco
 import com.example.garden.ui.components.icons.SearchIco
+import com.example.garden.ui.components.icons.SmartDisplayIco
 import com.example.garden.ui.components.rememberFilePicker
 import com.example.garden.ui.theme.dimens
 import com.example.garden.ui.theme.spacing
@@ -155,8 +156,10 @@ import com.example.garden.utils.getArtistType
 import com.example.garden.utils.getElementType
 import com.example.garden.utils.getMediaDuration
 import com.example.garden.utils.isLocalId
+import com.example.garden.utils.saveVideoFrame
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.toObjectEntity
+import com.example.garden.utils.videoLink
 import com.example.garden.utils.youTubeVideoId
 import com.example.garden.viewmodel.CreateCardViewModel
 import com.example.garden.viewmodel.LayersViewModel
@@ -168,6 +171,7 @@ import com.example.garden.viewmodel.SearchViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import android.widget.Toast
 
 @Composable
 fun CreateCardPage(
@@ -1688,6 +1692,14 @@ fun CreateCardPage(
                             modifier = Modifier.fillMaxWidth(),
                             onLinkChange = { stateViewModel.update { copy(horizontalVideo = it) } }
                         )
+
+                        stateViewModel.state.videoLink()?.let { video ->
+                            CoverFromVideoButton(
+                                video = video,
+                                modifier = Modifier.padding(top = MaterialTheme.spacing.medium),
+                                onCover = { stateViewModel.update { copy(image = it) } }
+                            )
+                        }
                     }
                 }
             }
@@ -2707,6 +2719,64 @@ private fun MangaDexCardsSearch(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Видео трека: выбранное сейчас, а если его нет, то, из которого трек скачан */
+private fun Layer.CreateCardPage.videoLink(): LinkData? = ObjectData.Card.Music(
+    image = ImageData.Url(""),
+    song = song,
+    sourceLink = sourceLink,
+    horizontalVideo = horizontalVideo
+).videoLink()
+
+/** Делает обложкой кадр из видео: у файла первый, у YouTube превью ролика. */
+@Composable
+private fun CoverFromVideoButton(
+    video: LinkData,
+    modifier: Modifier = Modifier,
+    onCover: (ImageData) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isLoading by remember { mutableStateOf(false) }
+
+    Button(
+        enabled = !isLoading,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+            isLoading = true
+            coroutineScope.launch {
+                val cover = saveVideoFrame(context, video)
+                isLoading = false
+                if (cover != null) onCover(cover)
+                else Toast.makeText(context, R.string.coverFromVideoFailed, Toast.LENGTH_LONG).show()
+            }
+        },
+        modifier = modifier,
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        ),
+        contentPadding = PaddingValues(MaterialTheme.spacing.medium)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+        ) {
+            Icon(
+                imageVector = SmartDisplayIco,
+                contentDescription = null,
+                modifier = Modifier.size(MaterialTheme.dimens.iconLarge)
+            )
+            Text(
+                text = stringResource(R.string.coverFromVideo),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f, fill = false)
+            )
         }
     }
 }

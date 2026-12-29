@@ -7,6 +7,7 @@ import com.example.garden.musicplayer.ArtistRef
 import com.example.garden.repository.history.HistoryRepository
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.repository.objects.ObjectRepository
+import com.example.garden.repository.trackLinks.TrackLinkRepository
 import com.example.garden.ui.utils.isNull
 import com.example.garden.utils.isPlayable
 import com.example.garden.utils.matching.isSameAs
@@ -30,7 +31,8 @@ private const val MAX_POPULAR_CHECKS = 60
 class RecommendationRepositoryImpl(
     private val objectRepository: ObjectRepository,
     private val musicWebRepository: MusicWebRepository,
-    private val historyRepository: HistoryRepository
+    private val historyRepository: HistoryRepository,
+    private val trackLinks: TrackLinkRepository
 ) : RecommendationRepository {
 
     override fun recommend(
@@ -79,12 +81,15 @@ class RecommendationRepositoryImpl(
         }
 
         // ссылка есть не у всех записей, поэтому проверяются по одной, пока не наберётся достаточно
-        musicWebRepository.getPopularRecordings().getOrNull().orEmpty().shuffled()
-            .map { it.toMusicCard() }
+        val popular = musicWebRepository.getPopularRecordings().getOrNull().orEmpty().shuffled()
+        val artists = musicWebRepository.getRecordingArtists(
+            popular.filter { it.artistMbids.size != 1 }.map { it.recordingMbid }
+        )
+        popular.map { it.toMusicCard(artists = artists[it.recordingMbid]) }
             .filter { card -> used.none { it.isSameAs(card) } }
             .take(MAX_POPULAR_CHECKS)
             .forEach { card ->
-                val url = musicWebRepository.findYouTubeUrl(card.externalId.orEmpty()).getOrNull() ?: return@forEach
+                val url = trackLinks.find(card.externalId.orEmpty()).getOrNull() ?: return@forEach
                 offerAll(listOf(card.copy(song = LinkData.Url(url), isLinkChecked = true)), used)
             }
 

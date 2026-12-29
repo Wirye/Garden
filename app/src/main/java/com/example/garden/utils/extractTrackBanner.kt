@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
-private const val COVERS_DIR = "track_covers"
+internal const val COVERS_DIR = "track_covers"
 private const val TAG = "TrackArtwork"
 
 /**
@@ -81,7 +81,7 @@ private fun readEmbeddedPicture(context: Context, path: String): ByteArray? {
 }
 
 /** Путь вида /storage/... или content://... - как и в остальном проекте. */
-private fun trackSourceUri(path: String): Uri =
+internal fun trackSourceUri(path: String): Uri =
     if (path.startsWith("/")) Uri.fromFile(File(path)) else path.toUri()
 
 private fun isDecodableImage(bytes: ByteArray): Boolean {
@@ -99,6 +99,6 @@ private fun imageExtension(b: ByteArray): String = when {
     else -> "img" // Coil определяет формат по содержимому, расширение не важно
 }
 
-private fun sha1(text: String): String =
+internal fun sha1(text: String): String =
     MessageDigest.getInstance("SHA-1").digest(text.toByteArray())
         .joinToString("") { "%02x".format(it) }

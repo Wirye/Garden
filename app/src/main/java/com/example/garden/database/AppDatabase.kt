@@ -11,13 +11,16 @@ import com.example.garden.database.converters.GridGenreConverters
 import com.example.garden.database.converters.ImageDataConverter
 import com.example.garden.database.converters.LinkDataConverter
 import com.example.garden.database.converters.ObjectDataConverter
+import com.example.garden.database.dao.ArtistAvatarDao
 import com.example.garden.database.dao.DownloadDao
 import com.example.garden.database.dao.HistoryDao
 import com.example.garden.database.dao.ObjectDataDao
 import com.example.garden.database.dao.ObjectLinkDao
 import com.example.garden.database.dao.RecentQueriesDao
 import com.example.garden.database.dao.SkipMarksDao
+import com.example.garden.database.dao.TrackLinkDao
 import com.example.garden.database.dao.WebObjectDataDao
+import com.example.garden.database.entities.ArtistAvatarEntity
 import com.example.garden.database.entities.DownloadEntity
 import com.example.garden.database.entities.HistoryEntity
 import com.example.garden.database.entities.ObjectEntity
@@ -26,6 +29,7 @@ import com.example.garden.database.entities.ObjectLinkEntity
 import com.example.garden.database.entities.RecentQueriesEntity
 import com.example.garden.database.entities.ResolvedObjectEntity
 import com.example.garden.database.entities.SkipMarksEntity
+import com.example.garden.database.entities.TrackLinkEntity
 import com.example.garden.database.entities.WebObjectEntity
 
 @Database(
@@ -38,9 +42,11 @@ import com.example.garden.database.entities.WebObjectEntity
         HistoryEntity::class,
         DownloadEntity::class,
         SkipMarksEntity::class,
+        TrackLinkEntity::class,
+        ArtistAvatarEntity::class,
     ],
     views = [ResolvedObjectEntity::class],
-    version = 52,
+    version = 53,
     exportSchema = false
 )
 @TypeConverters(
@@ -60,6 +66,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun downloadDao(): DownloadDao
     abstract fun skipMarksDao(): SkipMarksDao
+    abstract fun trackLinkDao(): TrackLinkDao
+    abstract fun artistAvatarDao(): ArtistAvatarDao
 
     companion object {
         @Volatile
@@ -83,7 +91,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 "garden_beta.db"
             )
-                .addMigrations(MIGRATION_51_52)
+                .addMigrations(MIGRATION_51_52, MIGRATION_52_53)
                 .fallbackToDestructiveMigrationOnDowngrade(true)
                 .fallbackToDestructiveMigration(true)
                 .build()

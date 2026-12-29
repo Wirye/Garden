@@ -36,8 +36,8 @@ class DownloadRepositoryImpl(
 
     override val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
-    private val _progress = MutableStateFlow<Map<Long, Float>>(emptyMap())
-    override val progress: StateFlow<Map<Long, Float>> = _progress.asStateFlow()
+    private val _progress = MutableStateFlow<Map<Long, DownloadProgress>>(emptyMap())
+    override val progress: StateFlow<Map<Long, DownloadProgress>> = _progress.asStateFlow()
 
     override suspend fun enqueue(
         cardId: Long,
@@ -150,7 +150,7 @@ class DownloadRepositoryImpl(
             if (error == null) DownloadResult.Finished else DownloadResult.Cancelled
         }
 
-        error is StreamException.NoNetwork || !isOnline() -> {
+        error is StreamException.NoNetwork || (error !is StreamException.VideoGone && !isOnline()) -> {
             Log.w(DOWNLOADS_LOG_TAG, "№${download.id}: нет сети")
             dao.updateState(download.id, DownloadState.Queued)
             DownloadResult.NoNetwork

@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -43,6 +44,7 @@ import com.example.garden.database.entities.DownloadEntity
 import com.example.garden.database.entities.DownloadState
 import com.example.garden.database.entities.DownloadTarget
 import com.example.garden.database.entities.LinkData
+import com.example.garden.repository.downloads.DownloadProgress
 import com.example.garden.ui.components.CloseButton
 import com.example.garden.ui.components.YouTubeLinkField
 import com.example.garden.ui.components.icons.CloseIco
@@ -53,6 +55,7 @@ import com.example.garden.ui.utils.blockGestures
 import com.example.garden.utils.youTubeVideoId
 import com.example.garden.viewmodel.DownloadsViewModel
 import kotlin.math.roundToInt
+import android.text.format.Formatter
 
 @Composable
 fun DownloadsScreen(
@@ -189,7 +192,7 @@ private fun LinkRow(link: LinkData, onDownload: (LinkData) -> Unit) {
 @Composable
 private fun DownloadRow(
     download: DownloadEntity,
-    progress: Float?,
+    progress: DownloadProgress?,
     onCancel: () -> Unit,
     onRetry: () -> Unit
 ) {
@@ -218,7 +221,7 @@ private fun DownloadRow(
                 DownloadState.NeedsLink -> stringResource(R.string.downloadNeedsLink)
                 DownloadState.Failed -> download.error?.ifEmpty { null } ?: stringResource(R.string.downloadFailed)
                 DownloadState.Running -> if (progress == null) stringResource(R.string.downloadStarting)
-                else stringResource(R.string.downloadPercent, (progress * 100).roundToInt())
+                else progress.text()
             }
             val target = download.target.title()
             Text(
@@ -232,7 +235,7 @@ private fun DownloadRow(
             if (download.state == DownloadState.Running) {
                 Box(modifier = Modifier.padding(top = MaterialTheme.spacing.extraSmall)) {
                     if (progress == null) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -262,6 +265,15 @@ private fun DownloadRow(
             )
         }
     }
+}
+
+/** Процент и вес файла, если он уже известен */
+@Composable
+private fun DownloadProgress.text(): String {
+    val percent = (fraction * 100).roundToInt()
+    val size = totalBytes?.let { Formatter.formatShortFileSize(LocalContext.current, it) }
+        ?: return stringResource(R.string.downloadPercent, percent)
+    return stringResource(if (isEstimated) R.string.downloadPercentOfAbout else R.string.downloadPercentOf, percent, size)
 }
 
 /** null: скачивается сама карточка, и её название уже написано */

@@ -13,7 +13,6 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.saved.SavedCardsRepository
 import com.example.garden.repository.skipMarks.SkipMarksRepository
-import com.example.garden.repository.skipMarks.toSkipMarks
 import com.example.garden.repository.stream.StreamRepository
 import com.example.garden.utils.youTubeVideoId
 import com.github.wirye.anilibriakt.AniLibriaClient
@@ -22,6 +21,7 @@ import com.github.wirye.mangaDexKt.model.ImageQuality
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.withContext
 
 /** Лучшее качество, которое скачивается. Серия в 1080p занимает примерно вдвое больше, чем в 720p */
@@ -39,7 +39,7 @@ class DownloadProcessor(
     private val mangaDex: () -> MangaDexClient,
     private val getDurationMs: suspend (path: String) -> Long
 ) {
-    suspend fun process(download: DownloadEntity, onProgress: (Float) -> Unit) {
+    suspend fun process(download: DownloadEntity, onProgress: (DownloadProgress) -> Unit) {
         val directory = withContext(Dispatchers.IO) { files.tempDirectory(download.id) }
         when (val target = download.target) {
             is DownloadTarget.Episode -> saveEpisode(download, target, directory, onProgress)
@@ -59,7 +59,7 @@ class DownloadProcessor(
     }
 
     /** Один файл по ссылке: YouTube через yt-dlp, потоки HLS по сегментам, остальное как есть. */
-    private suspend fun downloadFile(link: LinkData, directory: File, onProgress: (Float) -> Unit): File {
+    private suspend fun downloadFile(link: LinkData, directory: File, onProgress: (DownloadProgress) -> Unit): File {
         val videoId = link.youTubeVideoId()
         return when {
             videoId != null -> streamRepository.downloadAudio(videoId, directory, onProgress).getOrThrow()
@@ -68,7 +68,7 @@ class DownloadProcessor(
         }
     }
 
-    private suspend fun downloadVideo(url: String, directory: File, onProgress: (Float) -> Unit): File {
+    private suspend fun downloadVideo(url: String, directory: File, onProgress: (DownloadProgress) -> Unit): File {
         val path = url.substringBefore('?').substringBefore('#')
         if (path.endsWith(".m3u8", ignoreCase = true)) {
             return downloader.downloadHls(url, directory, MAX_VIDEO_HEIGHT, onProgress)
@@ -83,7 +83,7 @@ class DownloadProcessor(
         download: DownloadEntity,
         target: DownloadTarget.Episode,
         directory: File,
-        onProgress: (Float) -> Unit
+        onProgress: (DownloadProgress) -> Unit
     ) {
         val link = download.link
         val web = (link as? LinkData.AniLibriaEpisode)?.let { aniLibria().releases.episodes.getEpisode(it.id).getOrThrow() }
@@ -95,6 +95,8 @@ class DownloadProcessor(
             downloadFile(link, directory, onProgress)
         }
 
+        val marks = if (web != null) skipMarksRepository.getMarks(link).lastOrNull() else null
+
         // плейлисту нужны сегменты, лежащие рядом, поэтому переезжает вся папка
         val isPlaylist = file.extension == "m3u8"
         val name = "episode_${target.position}_${download.id}"
@@ -105,7 +107,7 @@ class DownloadProcessor(
         ) { saved ->
             val localLink = LinkData.Device(if (isPlaylist) File(saved, file.name).path else saved.path)
             // у файла таймкоды те же, что были у серии в сети
-            web?.toSkipMarks()?.let { skipMarksRepository.save(localLink, it) }
+            marks?.let { skipMarksRepository.save(localLink, it) }
             objectRepository.updateInfo(download.cardId) { card ->
                 (card as? ObjectData.Card.Anime)?.withEpisode(target, localLink)
             }
@@ -118,7 +120,7 @@ class DownloadProcessor(
         download: DownloadEntity,
         target: DownloadTarget.Chapter,
         directory: File,
-        onProgress: (Float) -> Unit
+        onProgress: (DownloadProgress) -> Unit
     ) {
         val chapterId = (download.link as? LinkData.MangaDexChapter)?.id
             ?: throw IOException("Это нельзя скачать: ${download.link}")
@@ -130,6 +132,7 @@ class DownloadProcessor(
         val pageFiles = names.mapIndexed { index, name ->
             File(directory, "%03d.%s".format(index + 1, name.substringAfterLast('.', "jpg")))
         }
+        var bytes = 0L
         pageFiles.forEachIndexed { index, file ->
             if (!file.exists()) {
                 // адрес сервера живёт 15 минут, а сам сервер может отвалиться раньше
@@ -144,7 +147,8 @@ class DownloadProcessor(
                     part.moveTo(file)
                 }
             }
-            onProgress((index + 1f) / names.size)
+            bytes += file.length()
+            onProgress(DownloadProgress.ofParts(index + 1, names.size, bytes))
         }
 
         files.commit(

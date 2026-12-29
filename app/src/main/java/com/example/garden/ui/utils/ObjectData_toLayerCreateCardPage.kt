@@ -45,6 +45,7 @@ fun ObjectData.Card.toLayerCreateCardPage(parentId: Long, carouselType: Carousel
             else -> emptyList()
         },
         song = if (this is ObjectData.Card.Music) song else null,
+        sourceLink = if (this is ObjectData.Card.Music) sourceLink else null,
         horizontalVideo = if (this is ObjectData.Card.Music) horizontalVideo else null,
         playlistType = if (this is ObjectData.Card.Playlist) playListType else PlayListType.Music,
         anilibriaCardId = if (this is ObjectData.Card.Anime) anilibriaCardId else null,

@@ -9,6 +9,8 @@ import com.example.garden.database.entities.MusicGenre
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.PageType
+import com.example.garden.musicplayer.ArtistRef
+import com.example.garden.musicplayer.format
 import com.example.garden.musicplayer.formatArtistRef
 import com.example.garden.utils.matching.NameVariant
 import com.example.garden.utils.matching.pickReadableName
@@ -28,6 +30,7 @@ import com.github.wirye.musicBrainzkt.model.coverArtUrl
 private const val OFFICIAL = "Official"
 private const val SINGLE = "Single"
 private const val MUSIC_VIDEO = "music video"
+private const val YOUTUBE = "youtube"
 
 // ───────────────────────────── имена ─────────────────────────────
 
@@ -82,6 +85,12 @@ fun List<MbRelation>?.youTubeUrl(): String? =
 /** MBID записи-клипа, если у трека он есть. */
 fun List<MbRelation>?.musicVideoRecordingId(): String? =
     this?.firstOrNull { it.type.equals(MUSIC_VIDEO, ignoreCase = true) && it.recording != null }?.recording?.id
+
+/** Канал артиста на YouTube. Обычный лучше канала YouTube Music: аватарку на нём ставит сам артист. */
+fun List<MbRelation>?.youTubeChannel(): String? =
+    this?.filter { it.ended != true }
+        ?.sortedBy { !it.type.equals(YOUTUBE, ignoreCase = true) }
+        ?.firstNotNullOfOrNull { it.url?.resource?.youTubeChannelUrl() }
 
 // ───────────────────────────── жанры ─────────────────────────────
 
@@ -147,7 +156,8 @@ private fun <T : ObjectData.Card> T.asWebCard(position: Int = 0): T =
     toWebEntity(position).let { it.info.injectLocalObjectEntityData(it) as T }
 
 /**
- * @param linksLoaded запись пришла вместе с url-rels: отсутствие ссылки значит, что её нет в MusicBrainz
+ * @param linksLoaded запись пришла вместе с url-rels: отсутствие ссылки значит, что её нет в MusicBrainz.
+ * Если у трека есть запись-клип, ссылка может быть у неё, и это ещё предстоит узнать
  */
 fun Recording.toMusicCard(position: Int = 0, linksLoaded: Boolean = false): ObjectData.Card.Music =
     ObjectData.Card.Music(
@@ -158,7 +168,7 @@ fun Recording.toMusicCard(position: Int = 0, linksLoaded: Boolean = false): Obje
         externalId = id,
         durationMs = length,
         song = relations.youTubeUrl()?.let { LinkData.Url(it) },
-        isLinkChecked = linksLoaded
+        isLinkChecked = linksLoaded && (relations.youTubeUrl() != null || relations.musicVideoRecordingId() == null)
     ).asWebCard(position)
 
 fun Recording.toObjectEntity(position: Int): ObjectEntity = toMusicCard(position).toWebEntity(position)
@@ -197,22 +207,30 @@ fun webArtistCard(mbid: String?, name: String, position: Int = 0): ObjectData.Ca
         externalId = mbid
     ).asWebCard(position)
 
-/** Запись из статистики ListenBrainz. */
-fun TopRecording.toMusicCard(position: Int = 0): ObjectData.Card.Music = ObjectData.Card.Music(
+/**
+ * Запись из статистики ListenBrainz.
+ *
+ * @param artists исполнители по отдельности, если их несколько: в самой статистике они слиты в одну строку
+ */
+fun TopRecording.toMusicCard(position: Int = 0, artists: List<ArtistRef>? = null): ObjectData.Card.Music = ObjectData.Card.Music(
     name = recordingName.orEmpty(),
-    authors = listOf(formatArtistRef(artistName.orEmpty(), artistMbids.singleOrNull())),
+    authors = artists?.map { it.format() }
+        ?: listOf(formatArtistRef(artistName.orEmpty(), artistMbids.singleOrNull())),
     image = ImageData.Url(coverArtUrl(caaReleaseMbid, caaId).orEmpty()),
     externalId = recordingMbid,
     durationMs = length
 ).asWebCard(position)
 
 fun TopReleaseGroup.toAlbumCard(position: Int = 0): ObjectData.Card.Album {
-    val artistMbid = artist?.artists?.singleOrNull()?.artistMbid
-    val ref = formatArtistRef(artist?.name.orEmpty(), artistMbid)
+    val artists = artist?.artists.orEmpty()
+    // «A & B» это два исполнителя, и у каждого своя страница
+    val refs = artists.mapNotNull { item ->
+        item.creditName?.takeIf { it.isNotBlank() }?.let { formatArtistRef(it, item.artistMbid) }
+    }.ifEmpty { listOf(formatArtistRef(artist?.name.orEmpty(), artists.singleOrNull()?.artistMbid)) }
     return ObjectData.Card.Album(
         name = releaseGroup?.name.orEmpty(),
-        author = ref,
-        authors = listOf(ref),
+        author = refs.first(),
+        authors = refs,
         image = ImageData.Url(albumCoverUrl(releaseGroupMbid)),
         isSingle = releaseGroup?.type.equals(SINGLE, ignoreCase = true),
         externalId = releaseGroupMbid,

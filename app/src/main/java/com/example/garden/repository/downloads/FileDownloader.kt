@@ -21,6 +21,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Duration.Companion.seconds
+import java.util.concurrent.atomic.AtomicLong
 
 private const val MAX_PARALLEL_PARTS = 4
 private const val MAX_PART_ATTEMPTS = 4
@@ -35,8 +36,8 @@ class FileDownloader(private val userAgent: String) {
 
     suspend fun getText(url: String): String = withRetry { open(url).useStream { it.readBytes().decodeToString() } }
 
-    /** @param onProgress доля от 0 до 1; не вызывается, если сервер не назвал размер */
-    suspend fun download(url: String, target: File, onProgress: (Float) -> Unit) = withRetry {
+    /** @param onProgress не вызывается, если сервер не назвал размер */
+    suspend fun download(url: String, target: File, onProgress: (DownloadProgress) -> Unit) = withRetry {
         val partFile = File(target.path + ".part")
         val connection = try {
             open(url, from = partFile.length())
@@ -58,7 +59,7 @@ class FileDownloader(private val userAgent: String) {
                     if (count < 0) break
                     output.write(buffer, 0, count)
                     done += count
-                    if (total != null) onProgress(done.toFloat() / total)
+                    if (total != null) onProgress(DownloadProgress(done.toFloat() / total, total))
                 }
             }
         }
@@ -70,7 +71,7 @@ class FileDownloader(private val userAgent: String) {
      * @param maxHeight качество, выше которого не брать
      * @return готовый файл или плейлист, если склеить сегменты в один файл нельзя
      */
-    suspend fun downloadHls(url: String, directory: File, maxHeight: Int, onProgress: (Float) -> Unit): File {
+    suspend fun downloadHls(url: String, directory: File, maxHeight: Int, onProgress: (DownloadProgress) -> Unit): File {
         var mediaUrl = url
         var text = getText(url)
         if (isHlsMaster(text)) {
@@ -107,13 +108,14 @@ class FileDownloader(private val userAgent: String) {
         }
     }
 
-    private suspend fun downloadParts(parts: List<HlsPart>, files: List<File>, onProgress: (Float) -> Unit) = coroutineScope {
+    private suspend fun downloadParts(parts: List<HlsPart>, files: List<File>, onProgress: (DownloadProgress) -> Unit) = coroutineScope {
         // один ключ обычно подходит ко всем сегментам
         val keys = parts.mapNotNull { it.key?.url }.distinct().associateWith { keyUrl ->
             withRetry { open(keyUrl).useStream { it.readBytes() } }
         }
         val slots = Semaphore(MAX_PARALLEL_PARTS)
         val finished = AtomicInteger()
+        val bytes = AtomicLong()
         parts.mapIndexed { index, part ->
             async {
                 slots.withPermit {
@@ -126,7 +128,8 @@ class FileDownloader(private val userAgent: String) {
                             temp.moveTo(file)
                         }
                     }
-                    onProgress(finished.incrementAndGet().toFloat() / parts.size)
+                    val size = bytes.addAndGet(file.length())
+                    onProgress(DownloadProgress.ofParts(finished.incrementAndGet(), parts.size, size))
                 }
             }
         }.awaitAll()

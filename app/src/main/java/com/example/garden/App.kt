@@ -7,12 +7,16 @@ import coil.disk.DiskCache
 import com.example.garden.appsettings.AuthManager
 import com.example.garden.appsettings.SettingsManager
 import com.example.garden.database.AppDatabase
+import com.example.garden.musicplayer.MusicCache
+import com.example.garden.repository.avatars.ArtistAvatarRepository
+import com.example.garden.repository.avatars.ArtistAvatarRepositoryImpl
 import com.example.garden.repository.downloads.DownloadFiles
 import com.example.garden.repository.downloads.DownloadProcessor
 import com.example.garden.repository.downloads.DownloadRepository
 import com.example.garden.repository.downloads.DownloadRepositoryImpl
 import com.example.garden.repository.downloads.DownloadWorker
 import com.example.garden.repository.downloads.FileDownloader
+import com.example.garden.repository.downloads.TrackExporter
 import com.example.garden.repository.history.HistoryRepository
 import com.example.garden.repository.history.HistoryRepositoryImpl
 import com.example.garden.repository.lyrics.LyricsRepository
@@ -21,6 +25,7 @@ import com.example.garden.repository.matching.MatchingRepository
 import com.example.garden.repository.matching.MatchingRepositoryImpl
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.repository.music.MusicWebRepositoryImpl
+import com.example.garden.repository.music.RequestRetry
 import com.example.garden.repository.music.createLoggingHttpClient
 import com.example.garden.repository.objects.ObjectRepository
 import com.example.garden.repository.objects.ObjectRepositoryImpl
@@ -33,9 +38,12 @@ import com.example.garden.repository.saved.SavedCardsRepositoryImpl
 import com.example.garden.repository.share.YouTubeImporter
 import com.example.garden.repository.skipMarks.SkipMarksRepository
 import com.example.garden.repository.skipMarks.SkipMarksRepositoryImpl
+import com.example.garden.repository.skipMarks.getAniLibriaSkipMarks
 import com.example.garden.repository.stream.StreamRepository
 import com.example.garden.repository.stream.StreamRepositoryImpl
 import com.example.garden.repository.stream.YouTubeCookies
+import com.example.garden.repository.trackLinks.TrackLinkRepository
+import com.example.garden.repository.trackLinks.TrackLinkRepositoryImpl
 import com.example.garden.repository.webObjects.WebObjectsUpdater
 import com.example.garden.utils.UserMessages
 import com.example.garden.utils.getMediaDuration
@@ -46,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import io.ktor.client.HttpClient
 
 private const val MAX_IMAGE_REQUESTS = 24
 private const val IMAGE_CACHE_BYTES = 512L * 1024 * 1024
@@ -82,6 +91,23 @@ class App : Application(), ImageLoaderFactory {
         )
     }
 
+    val trackLinkRepository: TrackLinkRepository by lazy {
+        TrackLinkRepositoryImpl(
+            dao = database.trackLinkDao(),
+            objectRepository = objectRepository,
+            musicWebRepository = musicWebRepository,
+            scope = applicationScope
+        )
+    }
+
+    val artistAvatarRepository: ArtistAvatarRepository by lazy {
+        ArtistAvatarRepositoryImpl(
+            dao = database.artistAvatarDao(),
+            musicWebRepository = musicWebRepository,
+            streamRepository = streamRepository
+        )
+    }
+
     val historyRepository: HistoryRepository by lazy {
         HistoryRepositoryImpl(database, database.historyDao())
     }
@@ -112,14 +138,21 @@ class App : Application(), ImageLoaderFactory {
         StreamRepositoryImpl(context = this, scope = applicationScope, cookies = youTubeCookies)
     }
 
+    val musicCache by lazy { MusicCache(context = this) }
+
     val youTubeCookies by lazy { YouTubeCookies(context = this) }
+
+    private val aniLibriaHttpClient by lazy { createLoggingHttpClient("AniLibria") ?: HttpClient() }
+    private val aniLibriaRetry = RequestRetry("AniLibria")
 
     /** ИИ, который ищет опенинг и эндинг в файлах, подключается здесь: detector = ... */
     val skipMarksRepository: SkipMarksRepository by lazy {
         SkipMarksRepositoryImpl(
             dao = database.skipMarksDao(),
             scope = applicationScope,
-            aniLibria = { AniLibriaClient },
+            getWebMarks = { episodeId ->
+                aniLibriaRetry.run("skipMarks $episodeId") { aniLibriaHttpClient.getAniLibriaSkipMarks(episodeId) }
+            },
             detector = null
         )
     }
@@ -130,6 +163,8 @@ class App : Application(), ImageLoaderFactory {
             webObjectsUpdater = webObjectsUpdater,
             historyRepository = historyRepository,
             matchingRepository = matchingRepository,
+            trackLinks = trackLinkRepository,
+            artistAvatars = artistAvatarRepository,
             scope = applicationScope
         )
     }
@@ -158,6 +193,8 @@ class App : Application(), ImageLoaderFactory {
         )
     }
 
+    val trackExporter by lazy { TrackExporter(context = this) }
+
     val youTubeImporter by lazy {
         YouTubeImporter(
             streamRepository = streamRepository,
@@ -173,7 +210,7 @@ class App : Application(), ImageLoaderFactory {
     }
 
     private val recommendationRepository: RecommendationRepository by lazy {
-        RecommendationRepositoryImpl(objectRepository, musicWebRepository, historyRepository)
+        RecommendationRepositoryImpl(objectRepository, musicWebRepository, historyRepository, trackLinkRepository)
     }
 
     val queueRepository: QueueRepository by lazy {
@@ -183,7 +220,7 @@ class App : Application(), ImageLoaderFactory {
             dao = database.webObjectDataDao(),
             updater = webObjectsUpdater,
             objectRepository = objectRepository,
-            musicWebRepository = musicWebRepository,
+            trackLinks = trackLinkRepository,
             recommendationRepository = recommendationRepository
         )
     }

@@ -42,6 +42,9 @@ interface QueueRepository {
     val entries: Flow<List<QueueEntry>>
     val currentId: StateFlow<Long?>
 
+    /** В конец очереди сейчас добавляются рекомендации */
+    val isLoadingMore: StateFlow<Boolean>
+
     /** Команда сервису: загрузить очередь и начать с этой строки */
     val starts: SharedFlow<QueueStart>
 
@@ -56,6 +59,9 @@ interface QueueRepository {
 
     /** Первый трек радио или null, если играть нечего */
     suspend fun findRadioTrack(artist: ArtistRef): ObjectData.Card.Music?
+
+    /** У играющего трека поменяли ссылку: включить его заново, а очередь оставить */
+    suspend fun onLinkChanged(card: ObjectData.Card.Music)
 
     suspend fun playNext(card: ObjectData.Card.Music)
     suspend fun move(id: Long, toIndex: Int)

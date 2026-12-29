@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -27,10 +28,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -41,6 +45,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -76,13 +81,16 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -111,6 +119,7 @@ import com.example.garden.R
 import com.example.garden.database.entities.EpisodeInfo
 import com.example.garden.database.entities.LinkData
 import com.example.garden.repository.skipMarks.SkipMarks
+import com.example.garden.repository.skipMarks.SkipRange
 import com.example.garden.ui.components.CloseButton
 import com.example.garden.ui.components.StrokeText
 import com.example.garden.ui.components.icons.CheckIco
@@ -257,7 +266,7 @@ fun EpisodePlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var pendingSeek by remember { mutableStateOf<PendingSeek?>(null) }
     var retryToken by remember { mutableIntStateOf(0) } // инкремент = перезагрузить текущее видео
-    val skippedMarks = remember { mutableSetOf<String>() }
+    val skippedMarks = remember { mutableSetOf<Pair<Int, SkipRange>>() }
     // для какого (эпизод, озвучка) сейчас лежит кэш — чтобы не чистить его при retry
     val cacheOwner = remember { arrayOfNulls<Pair<Int, String?>>(1) }
 
@@ -371,6 +380,18 @@ fun EpisodePlayerScreen(
         persistProgress()
         pendingSeek = null
         currentPosition = position
+    }
+
+    /** Эндинг, за которым ничего нет, пропускается сразу к следующей серии */
+    fun skip(range: SkipRange) {
+        val duration = player.duration
+        val next = neighbor(-1)
+        if (range == skipMarks?.ending && next != null && duration > 0 && range.endMs >= duration - 1_500L) {
+            switchEpisode(next.position)
+        } else {
+            player.seekTo(range.endMs)
+            positionMs = range.endMs
+        }
     }
 
     fun selectVoice(name: String) {
@@ -588,23 +609,9 @@ fun EpisodePlayerScreen(
             when (phase) {
 
                 is PlayerPhase.Main -> {
-                    val marks = skipMarks
-                    if (autoSkip && marks != null && pendingSeek == null && player.playbackState == Player.STATE_READY) {
-                        val opening = marks.opening
-                        val ending = marks.ending
-                        if (opening != null && p >= opening.startMs && p < opening.endMs &&
-                            skippedMarks.add("o$currentPosition")
-                        ) player.seekTo(opening.endMs)
-
-                        if (ending != null && p >= ending.startMs && p < ending.endMs &&
-                            skippedMarks.add("e$currentPosition")
-                        ) {
-                            val next = neighbor(-1)
-                            if (next != null && ending.endMs >= d - 1_500L) {
-                                persistProgress()
-                                switchEpisode(next.position)
-                            } else player.seekTo(ending.endMs)
-                        }
+                    // сам пропускает один раз: если вернулись к отрезку, значит, его хотят посмотреть
+                    if (autoSkip && pendingSeek == null && player.playbackState == Player.STATE_READY) {
+                        skipMarks?.find(p)?.takeIf { skippedMarks.add(currentPosition to it) }?.let(::skip)
                     }
                 }
 
@@ -658,6 +665,11 @@ fun EpisodePlayerScreen(
         1f
     ) else 0f
     val shownPosition = dragFraction?.let { (it * durationMs).toLong() } ?: positionMs
+    // автопропуск сработает сам, поэтому кнопка нужна, только когда он выключен или уже сработал
+    val skipRange = if (phase is PlayerPhase.Main && dragFraction == null) {
+        skipMarks?.find(positionMs)?.takeIf { !autoSkip || (currentPosition to it) in skippedMarks }
+    } else null
+    var bottomPanelHeight by remember { mutableIntStateOf(0) }
     val withHours = durationMs >= 3_600_000L
     val timeText = "${formatTime(shownPosition, withHours)}/${formatTime(durationMs, withHours)}"
 
@@ -825,6 +837,7 @@ fun EpisodePlayerScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { bottomPanelHeight = it.height }
                         .background(
                             Brush.verticalGradient(
                                 listOf(
@@ -1027,6 +1040,19 @@ fun EpisodePlayerScreen(
             }
         }
 
+        // ── пропуск опенинга и эндинга: вне слоя жестов, чтобы нажатие не показывало интерфейс ──
+        SkipButton(
+            range = skipRange.takeIf { !sheetOpen && !menuOpen },
+            isEnding = skipRange != null && skipRange == skipMarks?.ending,
+            bottomOffset = if (uiVisible) with(LocalDensity.current) { bottomPanelHeight.toDp() }
+            else WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding() + MaterialTheme.spacing.large,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                skipRange?.let(::skip)
+            },
+            modifier = Modifier.align(Alignment.BottomEnd)
+        )
+
         // ── боковая шторка со списком эпизодов (поверх всего) ──
         EpisodesSideSheet(
             visible = sheetOpen,
@@ -1055,6 +1081,51 @@ private fun MenuHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
     )
+}
+
+/** @param range отрезок, который идёт сейчас; null, если пропускать нечего */
+@Composable
+private fun SkipButton(
+    range: SkipRange?,
+    isEnding: Boolean,
+    bottomOffset: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // над панелью управления кнопка приподнята, а без панели спускается к углу
+    val bottom by animateDpAsState(targetValue = bottomOffset, label = "skipButtonBottom")
+    // пока кнопка гаснет, текст на ней не меняется
+    var shownTitle by remember { mutableIntStateOf(R.string.playerSkipOpening) }
+    if (range != null) shownTitle = if (isEnding) R.string.playerSkipEnding else R.string.playerSkipOpening
+
+    AnimatedVisibility(
+        visible = range != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = modifier
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+            .padding(end = MaterialTheme.spacing.large, bottom = bottom)
+    ) {
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+            ) {
+                Icon(
+                    imageVector = SkipNextFilledIco,
+                    contentDescription = null,
+                    modifier = Modifier.size(MaterialTheme.dimens.iconMedium)
+                )
+                Text(text = stringResource(shownTitle), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
 }
 
 @Composable

@@ -10,6 +10,7 @@ import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.WebObjectEntity
 import com.example.garden.database.entities.WebObjectWithLocal
 import kotlinx.coroutines.flow.Flow
+import androidx.room.Update
 
 /** Подмена веб-версии на локальную делается прямо в запросе. Меняет таблицу только WebObjectsUpdater. */
 @Dao
@@ -124,6 +125,9 @@ interface WebObjectDataDao {
 
     @Query("UPDATE webObjectData SET position = position + :offset WHERE collectionType = :collectionType AND position >= :from")
     suspend fun shiftPositions(collectionType: CollectionType, from: Int, offset: Int)
+
+    @Update
+    suspend fun update(entities: List<WebObjectEntity>)
 
     @Query("UPDATE webObjectData SET position = :position WHERE id = :id")
     suspend fun updatePosition(id: Long, position: Int)

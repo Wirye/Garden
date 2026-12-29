@@ -10,8 +10,10 @@ import com.example.garden.database.entities.EpisodeInfo
 import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.repository.downloads.DownloadPlanner
+import com.example.garden.repository.downloads.DownloadProgress
 import com.example.garden.repository.downloads.DownloadRepository
 import com.example.garden.repository.downloads.DownloadRequest
+import com.example.garden.repository.downloads.TrackExporter
 import com.example.garden.repository.downloads.TrackToDownload
 import com.example.garden.repository.downloads.TranslationOption
 import com.example.garden.repository.downloads.downloadableVariants
@@ -54,6 +56,7 @@ sealed interface DownloadDialog {
 class DownloadsViewModel(
     private val repository: DownloadRepository,
     private val savedCardsRepository: SavedCardsRepository,
+    private val exporter: TrackExporter,
     private val planner: DownloadPlanner,
     private val messages: UserMessages,
     /** Сохранение не должно прерваться вместе с экраном */
@@ -63,7 +66,7 @@ class DownloadsViewModel(
     val downloads: StateFlow<List<DownloadEntity>> =
         repository.downloads.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val progress: StateFlow<Map<Long, Float>> = repository.progress
+    val progress: StateFlow<Map<Long, DownloadProgress>> = repository.progress
 
     private val _dialog = MutableStateFlow<DownloadDialog?>(null)
     val dialog: StateFlow<DownloadDialog?> = _dialog.asStateFlow()
@@ -197,6 +200,13 @@ class DownloadsViewModel(
         applicationScope.launch {
             savedCardsRepository.save(card)
             messages.show(R.string.cardSaved)
+        }
+    }
+
+    /** Скачанный трек в системную папку «Музыка» */
+    fun export(card: ObjectData.Card.Music) {
+        applicationScope.launch {
+            messages.show(if (exporter.export(card)) R.string.exportDone else R.string.exportFailed)
         }
     }
 

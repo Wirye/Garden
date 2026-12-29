@@ -107,6 +107,7 @@ import com.example.garden.ui.utils.RequestNotificationPermissionOnce
 import com.example.garden.viewmodel.LayersViewModel
 import com.example.garden.viewmodel.MusicPlayerViewModel
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -160,6 +161,13 @@ private val PanelSpring = spring<Float>(
 )
 
 /**
+ * Сколько пикселей пальцу пройти от развёрнутого вида до свёрнутого. Берём больший из путей краёв карточки:
+ * у капсулы вверху экрана верхний край почти не двигается, зато нижний проходит весь экран.
+ */
+private fun collapseRange(collapsed: Rect, screenHeight: Float): Float =
+    max(collapsed.top, screenHeight - collapsed.bottom).coerceAtLeast(1f)
+
+/**
  * Единственная точка входа плеера: рисуется поверх всех слоёв.
  *
  * @param bottomBarVisible будет ли виден bottom nav, когда плеер свёрнут (мини) или нет (капсула)
@@ -192,7 +200,8 @@ fun MusicPlayer(
     val mode = layoutInfo.mode
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val colors = rememberPlayerColors(track.image)
+    val cover = state.cover ?: track.image
+    val colors = rememberPlayerColors(cover)
     val queue = musicPlayerViewModel.queue
 
     val topContent = layersViewModel.backStack.lastOrNull { it !is Layer.MusicPlayer }
@@ -453,7 +462,7 @@ fun MusicPlayer(
         var queueDrag by remember { mutableStateOf(false) }
 
         val dragState = rememberDraggableState { delta ->
-            val range = latestCollapsedRect().top.coerceAtLeast(1f)
+            val range = collapseRange(latestCollapsedRect(), heightPx)
             val sheetH = sheetRect.height.coerceAtLeast(1f)
             when {
                 // тянем шторку; если вернули в ноль и тянут дальше вниз - переходим к сворачиванию плеера
@@ -615,7 +624,7 @@ fun MusicPlayer(
                             return@draggable
                         }
 
-                        val range = latestCollapsedRect().top.coerceAtLeast(1f)
+                        val range = collapseRange(latestCollapsedRect(), heightPx)
                         if (dismiss.value > 0f) {
                             // мини смахивают вниз: закрыть, если оттянули достаточно или резко бросили
                             val close = velocity > FLING_VELOCITY_PX_S ||
@@ -683,7 +692,8 @@ fun MusicPlayer(
 
             // 1. Обложка лежит ПОД интерфейсом: кнопки поверх неё, тап по свободному месту попадает в неё.
             SharedPlayerArtwork(
-                image = track.image,
+                image = cover,
+                onImageMissing = musicPlayerViewModel::onImageMissing,
                 videoPlayer = if (lyricsOverlayShown) null else videoPlayer,
                 baseRect = { baseArtRect().translate(-currentRect().topLeft) },
                 zoom = zoomEffective,
@@ -876,7 +886,7 @@ fun MusicPlayer(
                                                 .background(lerpColor(colors.background, colors.content, 0.08f))
                                         )
                                     } else {
-                                        BlurredArtworkBackground(track.image, Modifier.fillMaxSize())
+                                        BlurredArtworkBackground(cover, Modifier.fillMaxSize())
                                     }
                                 },
                                 modifier = Modifier.fillMaxSize()

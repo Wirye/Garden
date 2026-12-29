@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -52,9 +53,12 @@ import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.repository.queue.QueueEntry
 import com.example.garden.musicplayer.artistNames
+import com.example.garden.ui.components.ShapesLoadingIndicator
 import com.example.garden.ui.components.icons.DragHandleIco
+import com.example.garden.ui.theme.spacing
 import com.example.garden.utils.rememberMediaDuration
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import sh.calvin.reorderable.ReorderableItem
@@ -62,7 +66,11 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /** Состояние очереди. Живёт в MusicPlayerViewModel, строки приходят из БД порциями через Paging. */
 @Stable
-class PlayerQueueState(val pagingFlow: Flow<PagingData<QueueEntry>>) {
+class PlayerQueueState(
+    val pagingFlow: Flow<PagingData<QueueEntry>>,
+    /** В конец очереди сейчас добавляются треки: в БД их ещё нет, и Paging об этом не знает */
+    val isLoadingMore: StateFlow<Boolean>
+) {
     /** То, что уже загружено. Отдельный список нужен, чтобы перетаскивание не ждало БД. */
     val items: SnapshotStateList<QueueEntry> = mutableStateListOf()
 
@@ -108,6 +116,7 @@ fun QueuePanelContent(
     modifier: Modifier = Modifier,
 ) {
     val items = queue.items
+    val isLoadingMore by queue.isLoadingMore.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
@@ -133,10 +142,10 @@ fun QueuePanelContent(
     // Почти конец списка: сначала подгружаем то, что уже есть в БД, а когда кончилось и оно, просим рекомендации
     LaunchedEffect(listState, queue) {
         snapshotFlow {
-            val info = listState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            val near = queue.items.isNotEmpty() && last >= info.totalItemsCount - 4
-            Triple(near, info.totalItemsCount, pagingItems.loadState.append)
+            // считаем по трекам: индикатор загрузки в конце списка не должен запускать новую догрузку
+            val count = queue.items.size
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            Triple(count > 0 && last >= count - 4, count, pagingItems.loadState.append)
         }.distinctUntilChanged().filter { it.first }.collect { (_, _, append) ->
             if (pagingItems.itemCount > 0) pagingItems[pagingItems.itemCount - 1]
             if (append is LoadState.NotLoading && append.endOfPaginationReached) queue.onReachedEnd()
@@ -207,6 +216,19 @@ fun QueuePanelContent(
                             )
                         }
                     )
+                }
+            }
+        }
+        if (isLoadingMore) {
+            item(key = "loading") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.spacing.medium)
+                        .animateItem(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ShapesLoadingIndicator(color = colors.accent)
                 }
             }
         }

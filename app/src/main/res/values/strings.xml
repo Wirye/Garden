@@ -348,6 +348,10 @@
     <string name="playNext">Играть следующим</string>
     <string name="wrongMatch">Это не тот</string>
     <string name="removeFromList">Убрать из списка</string>
+    <string name="changeLink">Изменить ссылку</string>
+    <string name="exportTrack">Экспортировать</string>
+    <string name="exportDone">Трек сохранён в папку «Музыка»</string>
+    <string name="exportFailed">Не удалось экспортировать трек</string>
     <string name="unlink">Убрать связь</string>
 
     <!-- Поиск и страницы артиста, альбома и плейлиста -->
@@ -396,9 +400,13 @@
     <string name="youTubeVideoLink">Ссылка на клип (YouTube)</string>
     <string name="youTubeLinkInvalid">Нужна ссылка на видео YouTube</string>
     <string name="youTubeLinkReplacesFile">Выбран файл. Ссылка его заменит</string>
+    <string name="youTubePickerHint">Откройте нужный трек и нажмите «Готово»</string>
+    <string name="coverFromVideo">Сделать обложкой кадр из видео</string>
+    <string name="coverFromVideoFailed">Не удалось получить кадр из видео</string>
 
     <!-- Плеер -->
     <string name="musicErrorNoNetwork">Нет подключения к интернету</string>
+    <string name="musicErrorUnavailable">Трек недоступен</string>
     <string name="musicErrorStream">Не удалось получить трек с YouTube. Попробуйте обновить yt-dlp в настройках</string>
     <string name="musicErrorFile">Не удалось открыть файл трека</string>
     <string name="musicErrorNoLink">У этого трека нет ни файла, ни ссылки на YouTube</string>
@@ -422,6 +430,10 @@
     <string name="settingsYtDlpErrorEngine">Ошибка Engine: %1$s</string>
     <string name="settingsYtDlpErrorOther">Странная ошибка: %1$s</string>
 
+    <!-- Плеер серий -->
+    <string name="playerSkipOpening">Пропустить опенинг</string>
+    <string name="playerSkipEnding">Пропустить эндинг</string>
+
     <!-- Загрузки -->
     <string name="download">Скачать</string>
     <string name="downloadsTitle">Загрузки</string>
@@ -439,6 +451,8 @@
     <string name="downloadQueued">В очереди</string>
     <string name="downloadStarting">Начинается</string>
     <string name="downloadPercent">%1$d%%</string>
+    <string name="downloadPercentOf">%1$d%% из %2$s</string>
+    <string name="downloadPercentOfAbout">%1$d%% из ≈ %2$s</string>
     <string name="downloadFailed">Не удалось скачать</string>
     <string name="downloadRetry">Повторить</string>
     <string name="downloadCancelAll">Отменить все</string>

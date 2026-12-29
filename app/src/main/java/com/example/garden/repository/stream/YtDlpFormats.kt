@@ -2,8 +2,10 @@ package com.example.garden.repository.stream
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.example.garden.repository.downloads.DownloadProgress
 
 private const val NONE = "none"
+private val LAST_MODIFIED = Regex("""[?&/]lmt[=/](\d+)""")
 private const val MAX_VIDEO_HEIGHT = 720
 private const val DEFAULT_LIFETIME_MS = 60 * 60_000L
 
@@ -21,6 +23,7 @@ data class YtDlpInfo(
 
 @Serializable
 data class YtDlpFormat(
+    @SerialName("format_id") val formatId: String? = null,
     val url: String? = null,
     val ext: String? = null,
     val protocol: String? = null,
@@ -38,7 +41,12 @@ data class YtDlpFormat(
     /** Обычный файл по HTTP: плейлисты HLS и DASH плееру пришлось бы открывать иначе */
     val isPlainHttp: Boolean get() = !url.isNullOrBlank() && (protocol == "https" || protocol == "http")
 
-    fun toStreamSource() = StreamSource(url = url.orEmpty(), headers = httpHeaders)
+    fun toStreamSource() = StreamSource(
+        url = url.orEmpty(),
+        headers = httpHeaders,
+        // lmt: когда YouTube закодировал файл. Перекодированный файл того же формата это уже другие байты
+        formatId = listOfNotNull(formatId ?: ext, url?.let { LAST_MODIFIED.find(it) }?.groupValues?.get(1)).joinToString("-")
+    )
 }
 
 /** Нужная часть ответа yt-dlp --flat-playlist --dump-single-json. */
@@ -62,7 +70,7 @@ data class YtDlpEntry(
 )
 
 @Serializable
-data class YtDlpThumbnail(val url: String? = null, val width: Int? = null)
+data class YtDlpThumbnail(val id: String? = null, val url: String? = null, val width: Int? = null)
 
 private const val ALBUM_PREFIX = "Album - "
 private const val TOPIC_SUFFIX = " - Topic"
@@ -113,6 +121,23 @@ fun expiresAtMs(url: String, nowMs: Long): Long =
     Regex("""[?&/]expire[=/](\d+)""").find(url)?.groupValues?.get(1)?.toLongOrNull()?.times(1000)
         ?: (nowMs + DEFAULT_LIFETIME_MS)
 
+private const val AVATAR_ID = "avatar_uncropped"
+
+fun YtDlpPlaylist.avatarUrl(): String? = thumbnails.orEmpty().firstOrNull { it.id == AVATAR_ID }?.url?.ifBlank { null }
+
+private val DOWNLOAD_SIZE = Regex("""\bof\s+(~?)\s*([\d.]+)([KMGT]?)iB""")
+
+/** Доля и вес из строки «[download]  12.3% of ~ 3.45MiB at 1.20MiB/s ETA 00:02». */
+fun parseDownloadProgress(percent: Float, line: String): DownloadProgress {
+    val (about, number, unit) = DOWNLOAD_SIZE.find(line)?.destructured ?: return DownloadProgress((percent / 100f).coerceIn(0f, 1f))
+    val scale = 1L shl (10 * (" KMGT".indexOf(unit.ifEmpty { " " })))
+    return DownloadProgress(
+        fraction = (percent / 100f).coerceIn(0f, 1f),
+        totalBytes = number.toDoubleOrNull()?.let { (it * scale).toLong() },
+        isEstimated = about.isNotEmpty()
+    )
+}
+
 private const val ERROR_PREFIX = "ERROR:"
 
 /** Строка с ошибкой: с ключом --verbose вокруг неё ещё журнал работы и трассировка Python. */
@@ -123,5 +148,13 @@ fun ytDlpError(stderr: String): String? {
 
 /** «Sign in to confirm you’re not a bot» или «Sign in to confirm your age» */
 fun isSignInError(error: String): Boolean = "Sign in to confirm" in error
+
+private val GONE = listOf(
+    "video unavailable", "this video is not available", "no longer available", "private video", "video is private",
+    "has been removed", "has been terminated", "not made this video available in your country"
+)
+
+/** Видео на YouTube нет, и повтор ничего не изменит */
+fun isVideoGoneError(error: String): Boolean = GONE.any { it in error.lowercase() }
 
 fun isBotCheckError(error: String): Boolean = "not a bot" in error

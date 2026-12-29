@@ -14,17 +14,22 @@ import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ElementType
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.ObjectData
+import com.example.garden.database.entities.TrackLinkEntity
 import com.example.garden.musicplayer.ArtistRef
 import com.example.garden.musicplayer.artistRefs
+import com.example.garden.repository.avatars.ArtistAvatarRepository
 import com.example.garden.repository.matching.MatchingRepository
 import com.example.garden.repository.music.MUSIC_LOG_TAG
 import com.example.garden.repository.music.MusicWebRepository
 import com.example.garden.repository.objects.ObjectRepository
+import com.example.garden.repository.trackLinks.TrackLinkRepository
 import com.example.garden.repository.webObjects.WebObjectsRepository
 import com.example.garden.ui.utils.availableCardTypes
 import com.example.garden.ui.utils.isNull
+import com.example.garden.utils.isLinkUnknown
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.isSingleOrEp
+import com.example.garden.utils.isWebId
 import com.example.garden.utils.matching.matchesAny
 import com.example.garden.utils.matching.matchesArtists
 import com.example.garden.utils.matching.mergeLocalAndWeb
@@ -34,14 +39,21 @@ import com.example.garden.utils.toAlbumCard
 import com.example.garden.utils.toLongId
 import com.example.garden.utils.toMusicCard
 import com.example.garden.utils.webArtistCard
+import com.example.garden.utils.withKnownLink
 import com.example.garden.viewmodel.utils.ArtistPagingSource
 import com.example.garden.viewmodel.utils.WebPage
 import com.github.wirye.musicBrainzkt.model.Recording
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.parcelize.Parcelize
+import androidx.paging.map
+
+/** Для скольких треков альбома искать ссылку: на каждый уходит запрос к MusicBrainz */
+private const val MAX_UNKNOWN_LINKS = 30
 
 /** Что показывает страница «Смотреть все». */
 @Parcelize
@@ -98,8 +110,18 @@ class MusicPagesViewModel(
     private val objectRepository: ObjectRepository,
     private val webObjectsRepository: WebObjectsRepository,
     private val musicWebRepository: MusicWebRepository,
-    private val matchingRepository: MatchingRepository
+    private val matchingRepository: MatchingRepository,
+    private val trackLinks: TrackLinkRepository,
+    private val artistAvatars: ArtistAvatarRepository
 ) : ViewModel() {
+
+    /** Ссылки, найденные и указанные отдельно от карточек: страницы показывают треки вместе с ними */
+    val links: StateFlow<Map<String, TrackLinkEntity>> = trackLinks.links
+
+    /** У части треков альбома ссылка лежит в записи-клипе. Найденное попадёт в [links] */
+    suspend fun findUnknownLinks(tracks: List<ObjectData.Card.Music>) =
+        tracks.filter { it.id.isWebId() && it.isLinkUnknown }.take(MAX_UNKNOWN_LINKS)
+            .forEach { track -> track.externalId?.let { trackLinks.find(it) } }
 
     suspend fun getArtistAvatar(name: String): ImageData? = musicWebRepository.getArtistAvatar(name)
 
@@ -127,7 +149,8 @@ class MusicPagesViewModel(
         emit(state)
 
         if (card.image.isNull()) {
-            musicWebRepository.getArtistAvatar(card.name)?.let {
+            val known = card.externalId?.let { artistAvatars.getKnown(it) }
+            (known ?: musicWebRepository.getArtistAvatar(card.name))?.let {
                 state = state.copy(image = it)
                 emit(state)
             }
@@ -166,6 +189,9 @@ class MusicPagesViewModel(
             )
             emit(state)
         }
+
+        // в первый раз yt-dlp отвечает несколько секунд: до этого на странице аватарка из Deezer
+        if (card.image.isNull()) artistAvatars.find(mbid)?.let { emit(state.copy(image = it)) }
     }
 
     /**
@@ -193,12 +219,15 @@ class MusicPagesViewModel(
 
         val top = topRequest.await().getOrNull().orEmpty()
         if (top.isNotEmpty()) {
+            val artists = musicWebRepository.getRecordingArtists(
+                top.filter { it.artistMbids.size != 1 && it.recordingMbid !in byId }.map { it.recordingMbid }
+            )
             return@coroutineScope Result.success(top.mapIndexed { index, recording ->
-                val card = recording.toMusicCard(index)
+                val card = recording.toMusicCard(index, artists[recording.recordingMbid])
                 val found = byId[recording.recordingMbid]?.toMusicCard(index, linksLoaded = true)
                 card.copy(
                     song = found?.song,
-                    isLinkChecked = found != null || isComplete,
+                    isLinkChecked = found?.isLinkChecked ?: isComplete,
                     authors = found?.authors?.ifEmpty { null } ?: card.authors,
                     genre = found?.genre.orEmpty()
                 )
@@ -280,7 +309,8 @@ class MusicPagesViewModel(
         }
 
         state.artist?.takeIf { it.image.isNull() }?.let { artist ->
-            musicWebRepository.getArtistAvatar(artist.name)?.let {
+            val known = artist.externalId?.let { artistAvatars.getKnown(it) }
+            (known ?: musicWebRepository.getArtistAvatar(artist.name))?.let {
                 state = state.copy(artist = artist.copy(image = it))
             }
         }
@@ -337,7 +367,7 @@ class MusicPagesViewModel(
                     first = { getLocalAndTopTracks(source) },
                     next = { offset -> getMoreTracks(source.mbid, offset) }
                 )
-            }
+            }.cachedIn(viewModelScope).combine(links) { cards, links -> cards.map { it.withKnownLink(links) } }
 
             is WatchAllSource.ArtistAlbums -> webPager {
                 ArtistPagingSource(

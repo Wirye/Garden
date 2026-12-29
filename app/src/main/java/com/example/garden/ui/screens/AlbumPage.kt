@@ -1,6 +1,7 @@
 package com.example.garden.ui.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import com.example.garden.Layer
@@ -14,6 +15,7 @@ import com.example.garden.ui.utils.displayImage
 import com.example.garden.ui.utils.formatAuthors
 import com.example.garden.ui.utils.rememberSavedCard
 import com.example.garden.ui.utils.rememberWebPage
+import com.example.garden.ui.utils.rememberWithKnownLinks
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.isUnavailable
 import com.example.garden.utils.toLongId
@@ -43,6 +45,10 @@ fun AlbumPage(
         initial = AlbumPageState(album = card)
     ) { refresh -> musicPagesViewModel.getAlbumPage(card, refresh) }
     val state = page.state
+    val tracks = musicPagesViewModel.rememberWithKnownLinks(state.tracks)
+    LaunchedEffect(state.tracks, state.isLoading) {
+        if (!state.isLoading) musicPagesViewModel.findUnknownLinks(state.tracks)
+    }
 
     val album = state.album
     val artist = state.artist
@@ -55,19 +61,19 @@ fun AlbumPage(
             album.year?.toString()
         ).reduce { text, part -> stringResource(R.string.textWithDot, text, part) },
         image = album.displayImage(),
-        cards = state.tracks,
+        cards = tracks,
         isLoading = state.isLoading,
         isFailed = state.isFailed,
         isRefreshing = page.isRefreshing,
         onRefresh = page::refresh,
-        isPlayEnabled = state.tracks.any { !it.isUnavailable },
+        isPlayEnabled = tracks.any { !it.isUnavailable },
         artist = artist,
         favourite = card.favourite.takeIf { card.id.isLocalId() },
         pageActions = getPageActions(card),
         getCardActions = getCardActions,
         onOpenArtist = onOpenArtist,
-        onOpenCard = { index -> onPlay(state.tracks, index) },
-        onPlay = { onPlay(state.tracks, null) },
+        onOpenCard = { index -> onPlay(tracks, index) },
+        onPlay = { onPlay(tracks, null) },
         onFavourite = {
             coroutineScope.launch {
                 mainViewModel.updateFavourite(card.id.toLongId(), !card.favourite)
