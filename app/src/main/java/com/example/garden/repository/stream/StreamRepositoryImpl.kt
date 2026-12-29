@@ -78,8 +78,7 @@ private const val PYTHON_LIBRARY = "libpython.zip.so"
  */
 class StreamRepositoryImpl(
     private val context: Context,
-    private val scope: CoroutineScope,
-    private val cookies: YouTubeCookies
+    private val scope: CoroutineScope
 ) : StreamRepository {
 
     private val json = Json {
@@ -202,32 +201,29 @@ class StreamRepositoryImpl(
         ensureInitialized()
         updateInBackground()
         return processes.withPermit {
-            cookies.withCopy { cookieFile ->
-                val request = YoutubeDLRequest(url).apply {
-                    addOption("--verbose") // подробности для Logcat, см. logOutput
-                    addOption("--force-ipv4") // плеер тоже ходит только по IPv4, см. createMusicMediaSourceFactory
-                    addOption("--socket-timeout", 15)
-                    addOption("--retries", NETWORK_RETRIES)
-                    addOption("--extractor-retries", NETWORK_RETRIES)
-                    addOption("--retry-sleep", "http:$NETWORK_RETRY_PAUSE_SECONDS")
-                    addOption("--retry-sleep", "extractor:$NETWORK_RETRY_PAUSE_SECONDS")
-                    addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
-                    if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
-                    options()
-                }
-                Log.d(YT_DLP_LOG_TAG, "── $url: запуск, вход выполнен: ${cookieFile != null} ──")
-                val start = TimeSource.Monotonic.markNow()
-                val response = try {
-                    runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, onProgress) }
-                } catch (e: YoutubeDLException) {
-                    logOutput(e.message.orEmpty())
-                    Log.w(YT_DLP_LOG_TAG, "── $url: ошибка через ${start.elapsedNow()} ──")
-                    throw e
-                }
-                logOutput(response.err)
-                Log.d(YT_DLP_LOG_TAG, "── $url: готово за ${start.elapsedNow()} ──")
-                response.out
+            val request = YoutubeDLRequest(url).apply {
+                addOption("--verbose") // подробности для Logcat, см. logOutput
+                addOption("--force-ipv4") // плеер тоже ходит только по IPv4, см. createMusicMediaSourceFactory
+                addOption("--socket-timeout", 15)
+                addOption("--retries", NETWORK_RETRIES)
+                addOption("--extractor-retries", NETWORK_RETRIES)
+                addOption("--retry-sleep", "http:$NETWORK_RETRY_PAUSE_SECONDS")
+                addOption("--retry-sleep", "extractor:$NETWORK_RETRY_PAUSE_SECONDS")
+                addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
+                options()
             }
+            Log.d(YT_DLP_LOG_TAG, "── $url: запуск ──")
+            val start = TimeSource.Monotonic.markNow()
+            val response = try {
+                runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, onProgress) }
+            } catch (e: YoutubeDLException) {
+                logOutput(e.message.orEmpty())
+                Log.w(YT_DLP_LOG_TAG, "── $url: ошибка через ${start.elapsedNow()} ──")
+                throw e
+            }
+            logOutput(response.err)
+            Log.d(YT_DLP_LOG_TAG, "── $url: готово за ${start.elapsedNow()} ──")
+            response.out
         }
     }
 
@@ -294,7 +290,7 @@ class StreamRepositoryImpl(
 
     override fun prefetch(videoId: String) {
         // YouTube просит войти: каждая попытка занимала бы полминуты и закончилась бы тем же
-        val isBlocked = !cookies.isSignedIn.value && signInRequiredAt?.let { it.elapsedNow() < SIGN_IN_PAUSE } == true
+        val isBlocked = signInRequiredAt?.let { it.elapsedNow() < SIGN_IN_PAUSE } == true
         if (cached(videoId) == null && !isBlocked) scope.launch { getStreams(videoId, attempts = 1) }
     }
 

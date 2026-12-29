@@ -60,7 +60,6 @@ import com.example.garden.ui.components.DialogWithChoice
 import com.example.garden.ui.components.ListenBrainzTokenSettings
 import com.example.garden.ui.components.LyricsPrioritySettings
 import com.example.garden.ui.components.SettingsBlock
-import com.example.garden.ui.components.YouTubeLoginSettings
 import com.example.garden.ui.components.YtDlpSettings
 import com.example.garden.ui.components.icons.LoginIco
 import com.example.garden.ui.components.icons.LogoutIco
@@ -353,11 +352,6 @@ fun AppSettings(
                             ListenBrainzTokenSettings(musicSettingsViewModel)
 
                         stringResource(R.string.settingsYtDlp) -> YtDlpSettings(musicSettingsViewModel)
-
-                        stringResource(R.string.settingsYouTubeLogin) -> YouTubeLoginSettings(
-                            viewModel = musicSettingsViewModel,
-                            onLogin = { layersViewModel.openLayer(Layer.YouTubeLoginPage()) }
-                        )
 
                         stringResource(R.string.AboutApp) -> {
                             SettingsBlock {

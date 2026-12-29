@@ -41,7 +41,6 @@ import com.example.garden.repository.skipMarks.SkipMarksRepositoryImpl
 import com.example.garden.repository.skipMarks.getAniLibriaSkipMarks
 import com.example.garden.repository.stream.StreamRepository
 import com.example.garden.repository.stream.StreamRepositoryImpl
-import com.example.garden.repository.stream.YouTubeCookies
 import com.example.garden.repository.trackLinks.TrackLinkRepository
 import com.example.garden.repository.trackLinks.TrackLinkRepositoryImpl
 import com.example.garden.repository.webObjects.WebObjectsUpdater
@@ -135,12 +134,10 @@ class App : Application(), ImageLoaderFactory {
     }
 
     val streamRepository: StreamRepository by lazy {
-        StreamRepositoryImpl(context = this, scope = applicationScope, cookies = youTubeCookies)
+        StreamRepositoryImpl(context = this, scope = applicationScope)
     }
 
     val musicCache by lazy { MusicCache(context = this) }
-
-    val youTubeCookies by lazy { YouTubeCookies(context = this) }
 
     private val aniLibriaHttpClient by lazy { createLoggingHttpClient("AniLibria") ?: HttpClient() }
     private val aniLibriaRetry = RequestRetry("AniLibria")

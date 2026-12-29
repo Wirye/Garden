@@ -1058,7 +1058,6 @@ private fun LayerContent(
                 }
 
                 is UnspecifiedPage -> {
-                    val coroutineScope = rememberCoroutineScope()
                     UnspecifiedPageScreen(
                         mainViewModel = mainViewModel,
                         layer = layer,
@@ -1091,11 +1090,6 @@ private fun LayerContent(
 
                 is Downloads -> DownloadsScreen(
                     viewModel = downloadsViewModel,
-                    onClose = closeLayer
-                )
-
-                is YouTubeLoginPage -> YouTubeLoginPage(
-                    onSave = { cookies -> musicSettingsViewModel.saveYouTubeLogin(cookies, onSaved = closeLayer) },
                     onClose = closeLayer
                 )
 

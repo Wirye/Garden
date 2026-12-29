@@ -21,8 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.example.garden.appsettings.AuthManager
-import com.example.garden.database.AppDatabase
 import com.example.garden.database.entities.ArtistType
 import com.example.garden.database.entities.CardSize
 import com.example.garden.database.entities.CarouselType
@@ -44,7 +42,6 @@ import com.example.garden.repository.auth.AuthRepositoryImpl
 import com.example.garden.repository.downloads.DownloadPlanner
 import com.example.garden.repository.music.createMusicBrainzHttpClient
 import com.example.garden.repository.objectLinks.ObjectLinksRepositoryImpl
-import com.example.garden.repository.objects.ObjectRepositoryImpl
 import com.example.garden.repository.recentQueries.RecentQueriesRepositoryImpl
 import com.example.garden.repository.uiRepository.UiRepositoryImpl
 import com.example.garden.repository.webObjects.WebObjectsRepositoryImpl
@@ -71,10 +68,10 @@ import com.github.wirye.anilibriakt.AniLibriaClient
 import com.github.wirye.lrclibkt.LrclibClient
 import com.github.wirye.mangaDexKt.MangaDexClient
 import com.github.wirye.musicBrainzkt.MusicBrainzClient
-import java.io.IOException
 import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
+import java.io.IOException
 
 sealed class Layer(
     val id: Long = getValidLayerId(),
@@ -192,11 +189,6 @@ sealed class Layer(
 
     @Parcelize
     data class Downloads(
-        val nothing: Int = 0
-    ) : Layer()
-
-    @Parcelize
-    data class YouTubeLoginPage(
         val nothing: Int = 0
     ) : Layer()
 
@@ -424,7 +416,6 @@ class MainActivity : ComponentActivity() {
                 settingsManager = app.settingsManager,
                 authManager = authManager,
                 streamRepository = app.streamRepository,
-                youTubeCookies = app.youTubeCookies,
                 messages = app.messages
             )
         }
