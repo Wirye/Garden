@@ -11,6 +11,7 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -21,7 +22,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 
@@ -31,8 +38,24 @@ private const val MAX_PROCESSES = 2
 /** Запас, чтобы ссылка не протухла посреди трека */
 private const val EXPIRY_MARGIN_MS = 10 * 60_000L
 
-/** Начало ошибок «Sign in to confirm you’re not a bot» и «Sign in to confirm your age» */
-private const val SIGN_IN_ERROR = "Sign in to confirm"
+/**
+ * Сколько раз пробовать, если YouTube просит доказать, что мы не бот. Сам yt-dlp такой ответ не повторяет:
+ * --extractor-retries действует только на сбои сети и сервера.
+ */
+private const val DOWNLOAD_ATTEMPTS = 5
+
+/** Пауза между такими попытками. Она случайная, чтобы запросы не шли ровно по часам */
+private val BOT_CHECK_PAUSE_MS = 5_000L..6_000L
+
+/** Повторы после сбоев сети: их делает сам yt-dlp */
+private const val NETWORK_RETRIES = 3
+private const val NETWORK_RETRY_PAUSE_SECONDS = 5
+
+/** Ночные сборки yt-dlp выходят почти каждый день */
+private val UPDATE_INTERVAL = 1.days
+
+/** Когда снова проверить обновление, если в прошлый раз не вышло */
+private val UPDATE_RETRY_INTERVAL = 1.hours
 
 /** Сколько не готовить следующий трек заранее после такой ошибки */
 private val SIGN_IN_PAUSE = 10.minutes
@@ -74,6 +97,12 @@ class StreamRepositoryImpl(
     @Volatile
     private var version: String? = null
 
+    /** Время изменения этого файла: когда yt-dlp в последний раз проверяли на обновления */
+    private val updateMark = File(context.noBackupFilesDir, "yt-dlp-checked")
+
+    @Volatile
+    private var updateTriedAt: TimeSource.Monotonic.ValueTimeMark? = null
+
     @Volatile
     private var signInRequiredAt: TimeSource.Monotonic.ValueTimeMark? = null
 
@@ -109,23 +138,39 @@ class StreamRepositoryImpl(
     /** Спрашиваем сам yt-dlp: так видна и версия из библиотеки, и то, что он вообще запускается */
     private suspend fun readVersion(): String {
         ensureInitialized()
+        return processes.withPermit { askVersion() }
+    }
+
+    private suspend fun askVersion(): String {
         val request = YoutubeDLRequest(emptyList<String>()).addOption("--version")
         Log.d(YT_DLP_LOG_TAG, "Спрашиваем версию у самого yt-dlp")
         val start = TimeSource.Monotonic.markNow()
         return try {
-            processes.withPermit {
-                runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, null).out.trim() }
-            }.also { Log.d(YT_DLP_LOG_TAG, "Версия $it, ответ за ${start.elapsedNow()}") }
+            runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, null).out.trim() }
+                .also { Log.d(YT_DLP_LOG_TAG, "Версия $it, ответ за ${start.elapsedNow()}") }
         } catch (e: YoutubeDLException) {
             throw StreamException.Engine(e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }, e)
         }
     }
 
-    override suspend fun getStreams(videoId: String): Result<VideoStreams> =
+    override suspend fun getStreams(videoId: String, attempts: Int): Result<VideoStreams> =
         locks.getOrPut(videoId) { Mutex() }.withLock {
             cached(videoId)?.let { return@withLock Result.success(it) }
-            catching("getStreams $videoId") { extract(videoId).also { cache[videoId] = it } }
+            catching("getStreams $videoId", attempts) { extract(videoId).also { cache[videoId] = it } }
         }
+
+    /** @param attempts сколько раз пробовать, если YouTube просит доказать, что мы не бот */
+    private suspend fun <T> catching(name: String, attempts: Int, block: suspend () -> T): Result<T> {
+        for (attempt in 1..<attempts) {
+            val result = catching(name, block)
+            val isBotCheck = (result.exceptionOrNull() as? StreamException.SignInRequired)?.isBotCheck == true
+            if (!isBotCheck) return result
+            val pause = Random.nextLong(BOT_CHECK_PAUSE_MS.first, BOT_CHECK_PAUSE_MS.last + 1).milliseconds
+            Log.w(YT_DLP_LOG_TAG, "$name: YouTube принял нас за бота, попытка $attempt/$attempts, следующая через $pause")
+            delay(pause)
+        }
+        return catching(name, block)
+    }
 
     private suspend fun <T> catching(name: String, block: suspend () -> T): Result<T> = try {
         if (!context.isOnline()) throw StreamException.NoNetwork()
@@ -133,11 +178,11 @@ class StreamRepositoryImpl(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.e(YT_DLP_LOG_TAG, "$name: ${e.message}")
-        val details = e.message?.lineSequence()?.lastOrNull { it.isNotBlank() }
+        val details = ytDlpError(e.message.orEmpty())
+        Log.e(YT_DLP_LOG_TAG, "$name: ${details ?: e.javaClass.simpleName}")
         val error = when {
             e is StreamException -> e
-            SIGN_IN_ERROR in e.message.orEmpty() -> StreamException.SignInRequired(e)
+            details != null && isSignInError(details) -> StreamException.SignInRequired(isBotCheckError(details), e)
             !context.isOnline() -> StreamException.NoNetwork()
             else -> StreamException.Unavailable(details, e)
         }
@@ -152,22 +197,41 @@ class StreamRepositoryImpl(
         options: YoutubeDLRequest.() -> Unit
     ): String {
         ensureInitialized()
+        updateInBackground()
         return processes.withPermit {
             cookies.withCopy { cookieFile ->
                 val request = YoutubeDLRequest(url).apply {
-                    addOption("--no-warnings")
+                    addOption("--verbose") // подробности для Logcat, см. logOutput
+                    addOption("--force-ipv4") // плеер тоже ходит только по IPv4, см. createMusicMediaSourceFactory
                     addOption("--socket-timeout", 15)
-                    addOption("--retries", 2)
+                    addOption("--retries", NETWORK_RETRIES)
+                    addOption("--extractor-retries", NETWORK_RETRIES)
+                    addOption("--retry-sleep", "http:$NETWORK_RETRY_PAUSE_SECONDS")
+                    addOption("--retry-sleep", "extractor:$NETWORK_RETRY_PAUSE_SECONDS")
                     addOption("--cache-dir", File(context.cacheDir, "yt-dlp").absolutePath)
                     if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
                     options()
                 }
+                Log.d(YT_DLP_LOG_TAG, "── $url: запуск, вход выполнен: ${cookieFile != null} ──")
                 val start = TimeSource.Monotonic.markNow()
-                val output = runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, onProgress).out }
-                Log.d(YT_DLP_LOG_TAG, "$url: готово за ${start.elapsedNow()}, вход выполнен: ${cookieFile != null}")
-                output
+                val response = try {
+                    runInterruptible(Dispatchers.IO) { YoutubeDL.execute(request, null, onProgress) }
+                } catch (e: YoutubeDLException) {
+                    logOutput(e.message.orEmpty())
+                    Log.w(YT_DLP_LOG_TAG, "── $url: ошибка через ${start.elapsedNow()} ──")
+                    throw e
+                }
+                logOutput(response.err)
+                Log.d(YT_DLP_LOG_TAG, "── $url: готово за ${start.elapsedNow()} ──")
+                response.out
             }
         }
+    }
+
+    /** Всё, что yt-dlp рассказал о своей работе: версия, клиенты YouTube и что ответил каждый из них. */
+    private fun logOutput(stderr: String) = stderr.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+        // адрес пользователя есть в каждой ссылке на поток, а логами делятся
+        Log.d(YT_DLP_LOG_TAG, line.replace(IP_IN_URL, "ip=скрыт"))
     }
 
     private fun cached(videoId: String): VideoStreams? =
@@ -193,7 +257,7 @@ class StreamRepositoryImpl(
         videoId: String,
         directory: File,
         onProgress: (Float) -> Unit
-    ): Result<File> = catching("downloadAudio $videoId") {
+    ): Result<File> = catching("downloadAudio $videoId", DOWNLOAD_ATTEMPTS) {
         execute(youTubeUrl(videoId), onProgress = { percent, _, _ -> onProgress((percent / 100f).coerceIn(0f, 1f)) }) {
             addOption("--no-playlist")
             addOption("--no-mtime")
@@ -206,7 +270,7 @@ class StreamRepositoryImpl(
             ?: throw StreamException.Unavailable("yt-dlp не создал файл")
     }
 
-    override suspend fun getAlbum(url: String): Result<YouTubeAlbum> = catching("getAlbum $url") {
+    override suspend fun getAlbum(url: String): Result<YouTubeAlbum> = catching("getAlbum $url", PLAY_ATTEMPTS) {
         val output = execute(url) {
             addOption("--flat-playlist")
             addOption("--dump-single-json")
@@ -218,7 +282,7 @@ class StreamRepositoryImpl(
     override fun prefetch(videoId: String) {
         // YouTube просит войти: каждая попытка занимала бы полминуты и закончилась бы тем же
         val isBlocked = !cookies.isSignedIn.value && signInRequiredAt?.let { it.elapsedNow() < SIGN_IN_PAUSE } == true
-        if (cached(videoId) == null && !isBlocked) scope.launch { getStreams(videoId) }
+        if (cached(videoId) == null && !isBlocked) scope.launch { getStreams(videoId, attempts = 1) }
     }
 
     override fun invalidate(videoId: String) {
@@ -240,10 +304,15 @@ class StreamRepositoryImpl(
             Log.d(YT_DLP_LOG_TAG, "── Обновление: начало ──")
             ensureInitialized()
             // повреждённый файл версию не назовёт, но заменить его всё равно нужно
-            val isUpdated = YtDlpUpdater(ytDlpBinary).update(currentVersion = getYtDlpVersion())
+            val currentVersion = getYtDlpVersion()
+            val isUpdated = YtDlpUpdater(ytDlpBinary).update(currentVersion) { downloaded ->
+                version = install(downloaded, currentVersion)
+            }
+            withContext(Dispatchers.IO) {
+                updateMark.createNewFile()
+                updateMark.setLastModified(System.currentTimeMillis())
+            }
             if (isUpdated) {
-                version = null
-                version = checkUpdated()
                 // у новой версии ссылки могут быть другими
                 cache.clear()
             }
@@ -257,15 +326,64 @@ class StreamRepositoryImpl(
         }
     }
 
-    /** Новая версия может не подойти к Python из библиотеки: тогда возвращаем ту, что была в приложении. */
-    private suspend fun checkUpdated(): String = try {
-        readVersion()
-    } catch (e: StreamException.Engine) {
-        Log.w(YT_DLP_LOG_TAG, "Новая версия не запускается, возвращаем ту, что была в приложении")
+    /** Как в Seal: YouTube меняется часто, и старая версия перестаёт работать. Текущий запуск обновления не ждёт. */
+    private fun updateInBackground() {
+        val sinceCheck = (System.currentTimeMillis() - updateMark.lastModified()).milliseconds
+        val isTriedRecently = updateTriedAt?.let { it.elapsedNow() < UPDATE_RETRY_INTERVAL } == true
+        if (sinceCheck < UPDATE_INTERVAL || isTriedRecently || updateMutex.isLocked) return
+        updateTriedAt = TimeSource.Monotonic.markNow()
+        scope.launch { updateYtDlp() }
+    }
+
+    /**
+     * Python читает файл yt-dlp по ходу работы, поэтому заменять его можно, только когда ничего не запущено.
+     * Новая версия может не подойти к Python из библиотеки: тогда возвращаем прежнюю.
+     *
+     * @return версия установленного файла
+     */
+    private suspend fun install(downloaded: File, currentVersion: String?): String = withoutProcesses {
+        val previous = File(ytDlpBinary.path + ".old")
         withContext(Dispatchers.IO) {
-            ytDlpBinary.delete()
-            YoutubeDL.init_ytdlp(context, requireNotNull(ytDlpBinary.parentFile))
+            ytDlpBinary.copyTo(previous, overwrite = true)
+            Files.move(
+                downloaded.toPath(), ytDlpBinary.toPath(),
+                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+            )
         }
-        throw e
+        try {
+            askVersion()
+        } catch (e: StreamException.Engine) {
+            Log.w(YT_DLP_LOG_TAG, "Новая версия не запускается, возвращаем прежнюю: ${currentVersion ?: "из приложения"}")
+            withContext(Dispatchers.IO) {
+                if (currentVersion != null) {
+                    previous.copyTo(ytDlpBinary, overwrite = true)
+                } else {
+                    // прежняя тоже не запускалась
+                    ytDlpBinary.delete()
+                    YoutubeDL.init_ytdlp(context, requireNotNull(ytDlpBinary.parentFile))
+                }
+            }
+            throw e
+        } finally {
+            previous.delete()
+        }
+    }
+
+    /** Дождаться, пока yt-dlp закончит работу, и не запускать его, пока выполняется [block]. */
+    private suspend fun <T> withoutProcesses(block: suspend () -> T): T {
+        var acquired = 0
+        try {
+            repeat(MAX_PROCESSES) {
+                processes.acquire()
+                acquired++
+            }
+            return block()
+        } finally {
+            repeat(acquired) { processes.release() }
+        }
+    }
+
+    private companion object {
+        val IP_IN_URL = Regex("""(?<=[?&/])ip[=/][^&/\s"]+""")
     }
 }

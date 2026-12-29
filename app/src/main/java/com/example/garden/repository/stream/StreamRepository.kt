@@ -3,6 +3,9 @@ package com.example.garden.repository.stream
 import java.io.File
 import java.io.IOException
 
+/** Сколько раз пробовать получить ссылку, пока человек ждёт, если YouTube просит доказать, что мы не бот */
+const val PLAY_ATTEMPTS = 3
+
 data class StreamSource(
     val url: String,
     val headers: Map<String, String>
@@ -24,8 +27,11 @@ sealed class StreamException(message: String, cause: Throwable? = null) : IOExce
     /** yt-dlp не запускается на этом устройстве или в этой сборке: сеть ни при чём */
     class Engine(details: String?, cause: Throwable? = null) : StreamException(details.orEmpty(), cause)
 
-    /** «Sign in to confirm you’re not a bot»: YouTube не отдаёт видео без входа. Иногда проходит само */
-    class SignInRequired(cause: Throwable? = null) : StreamException("YouTube просит войти в аккаунт", cause)
+    /**
+     * YouTube не отдаёт видео без входа.
+     * @param isBotCheck «Sign in to confirm you’re not a bot»: иногда проходит само. Остальное, например возраст, нет
+     */
+    class SignInRequired(val isBotCheck: Boolean, cause: Throwable? = null) : StreamException("YouTube просит войти в аккаунт", cause)
 
     /** Видео удалено, закрыто, либо yt-dlp устарел */
     class Unavailable(details: String?, cause: Throwable? = null) :
@@ -37,7 +43,8 @@ data class YouTubeTrack(val videoId: String, val title: String, val author: Stri
 data class YouTubeAlbum(val title: String, val author: String, val imageUrl: String?, val tracks: List<YouTubeTrack>)
 
 interface StreamRepository {
-    suspend fun getStreams(videoId: String): Result<VideoStreams>
+    /** @param attempts сколько раз пробовать, если YouTube просит доказать, что мы не бот */
+    suspend fun getStreams(videoId: String, attempts: Int = PLAY_ATTEMPTS): Result<VideoStreams>
 
     /** Заранее получить ссылки, чтобы следующий трек начался без паузы */
     fun prefetch(videoId: String)

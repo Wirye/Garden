@@ -112,3 +112,16 @@ fun List<YtDlpFormat>.bestVideo(): YtDlpFormat? =
 fun expiresAtMs(url: String, nowMs: Long): Long =
     Regex("""[?&/]expire[=/](\d+)""").find(url)?.groupValues?.get(1)?.toLongOrNull()?.times(1000)
         ?: (nowMs + DEFAULT_LIFETIME_MS)
+
+private const val ERROR_PREFIX = "ERROR:"
+
+/** Строка с ошибкой: с ключом --verbose вокруг неё ещё журнал работы и трассировка Python. */
+fun ytDlpError(stderr: String): String? {
+    val lines = stderr.lines().filter { it.isNotBlank() }
+    return lines.lastOrNull { it.startsWith(ERROR_PREFIX) } ?: lines.lastOrNull()
+}
+
+/** «Sign in to confirm you’re not a bot» или «Sign in to confirm your age» */
+fun isSignInError(error: String): Boolean = "Sign in to confirm" in error
+
+fun isBotCheckError(error: String): Boolean = "not a bot" in error

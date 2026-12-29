@@ -8,8 +8,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import com.example.garden.database.entities.ImageData
@@ -22,11 +22,28 @@ import com.example.garden.utils.audioLink
 import com.example.garden.utils.videoLink
 import com.example.garden.utils.youTubeVideoId
 import java.io.File
+import java.net.Inet4Address
+import java.net.InetAddress
 import kotlinx.coroutines.runBlocking
+import okhttp3.Dns
+import okhttp3.OkHttpClient
 
 private const val STREAM_SCHEME = "gardenstream"
 private const val AUDIO = "audio"
 private const val VIDEO = "video"
+
+/**
+ * Ссылка на поток выдаётся на тот IP, с которого её запросили, а yt-dlp работает только по IPv4 (--force-ipv4).
+ * Если плеер придёт за ней по IPv6, YouTube может ответить 403.
+ */
+private val ipv4Client by lazy {
+    OkHttpClient.Builder()
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                Dns.SYSTEM.lookup(hostname).let { all -> all.filterIsInstance<Inet4Address>().ifEmpty { all } }
+        })
+        .build()
+}
 
 /**
  * В плеер попадает не прямая ссылка, а gardenstream://audio/<id видео>: настоящий адрес получается в момент открытия.
@@ -50,7 +67,7 @@ fun createMusicMediaSourceFactory(context: Context, streamRepository: StreamRepo
             .setHttpRequestHeaders(dataSpec.httpRequestHeaders + source.headers)
             .build()
     }
-    val http = DefaultHttpDataSource.Factory()
+    val http = OkHttpDataSource.Factory(ipv4Client)
     val dataSources = DefaultDataSource.Factory(context) { ChunkedDataSource(http.createDataSource()) }
     return DefaultMediaSourceFactory(context)
         .setDataSourceFactory(ResolvingDataSource.Factory(dataSources, resolver))

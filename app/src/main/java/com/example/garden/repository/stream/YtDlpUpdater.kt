@@ -10,15 +10,14 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.seconds
 
 /** Сколько раз пробовать обновить yt-dlp, если мешает сеть или сервер */
 private const val MAX_ATTEMPTS = 5
 
-private const val RELEASES_URL = "https://github.com/yt-dlp/yt-dlp/releases"
+/** Ночные сборки: исправления для YouTube попадают в них раньше, чем в обычные */
+private const val RELEASES_URL = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases"
 private const val BINARY_NAME = "yt-dlp"
 private const val CHECKSUMS_NAME = "SHA2-256SUMS"
 
@@ -41,12 +40,27 @@ class YtDlpUpdater(
     private val binary: File,
     private val releasesUrl: String = RELEASES_URL
 ) {
-    /** @return true: установлена новая версия, false: [currentVersion] и есть последняя */
-    suspend fun update(currentVersion: String?): Boolean {
+    /**
+     * @param install заменяет [binary] скачанным и проверенным файлом
+     * @return true: установлена новая версия, false: [currentVersion] и есть последняя
+     */
+    suspend fun update(currentVersion: String?, install: suspend (File) -> Unit): Boolean {
+        val downloaded = download(currentVersion) ?: return false
+        try {
+            install(downloaded)
+            Log.d(YT_DLP_LOG_TAG, "4/4 файл заменён: $binary")
+        } finally {
+            downloaded.delete()
+        }
+        return true
+    }
+
+    /** @return null, если [currentVersion] и есть последняя */
+    private suspend fun download(currentVersion: String?): File? {
         for (attempt in 1..MAX_ATTEMPTS) {
             Log.d(YT_DLP_LOG_TAG, "Попытка $attempt/$MAX_ATTEMPTS, сейчас стоит ${currentVersion ?: "неизвестная версия"}")
             try {
-                return runInterruptible(Dispatchers.IO) { tryUpdate(currentVersion) }
+                return runInterruptible(Dispatchers.IO) { tryDownload(currentVersion) }
             } catch (e: IOException) {
                 currentCoroutineContext().ensureActive()
                 Log.w(YT_DLP_LOG_TAG, "Попытка $attempt/$MAX_ATTEMPTS не удалась, ${e.javaClass.simpleName}: ${e.message}")
@@ -60,10 +74,10 @@ class YtDlpUpdater(
     private fun IOException.isTransient(): Boolean =
         this !is HttpStatusException || code == 408 || code == 429 || code >= 500
 
-    private fun tryUpdate(currentVersion: String?): Boolean {
+    private fun tryDownload(currentVersion: String?): File? {
         val version = getLatestVersion()
         Log.d(YT_DLP_LOG_TAG, "1/4 последняя версия на GitHub: $version")
-        if (version == currentVersion) return false
+        if (version == currentVersion) return null
 
         val expected = getChecksum(version)
         Log.d(YT_DLP_LOG_TAG, "2/4 контрольная сумма получена: $expected")
@@ -72,16 +86,11 @@ class YtDlpUpdater(
             val actual = download("$releasesUrl/download/$version/$BINARY_NAME", downloaded)
             Log.d(YT_DLP_LOG_TAG, "3/4 скачано ${downloaded.length()} байт, сумма ${if (actual == expected) "совпала" else "НЕ совпала"}")
             if (actual != expected) throw IOException("Контрольная сумма не совпала: $actual вместо $expected")
-            // старая версия остаётся рабочей до последнего момента
-            Files.move(
-                downloaded.toPath(), binary.toPath(),
-                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
-            )
-            Log.d(YT_DLP_LOG_TAG, "4/4 файл заменён: $binary")
-        } finally {
+        } catch (e: Exception) {
             downloaded.delete()
+            throw e
         }
-        return true
+        return downloaded
     }
 
     /** Ссылка latest перенаправляет на релиз, и его номер виден в новом адресе: API для этого не нужен. */

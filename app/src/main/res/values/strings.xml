@@ -411,7 +411,7 @@
     <string name="settingsListenBrainzTokenHint">Необязательно. С ним треки и альбомы артистов сортируются по популярности. Токен есть на странице listenbrainz.org/settings</string>
     <string name="settingsListenBrainzTokenSaved">Токен сохранён</string>
     <string name="settingsYtDlp">yt-dlp</string>
-    <string name="settingsYtDlpHint">Получает звук и клипы с YouTube. Если они перестали играть, обновите его</string>
+    <string name="settingsYtDlpHint">Получает звук и клипы с YouTube. Раз в день сам обновляется до свежей ночной сборки</string>
     <string name="settingsYtDlpVersion">Версия: %1$s</string>
     <string name="settingsYtDlpUpdate">Обновить</string>
     <string name="settingsYtDlpUpdated">yt-dlp обновлён</string>

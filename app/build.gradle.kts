@@ -124,6 +124,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.ima)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.datasource.okhttp)
     implementation(libs.listenBrainz.kt)
     implementation(libs.ktor.client.core)
     implementation(libs.androidx.work.runtime)

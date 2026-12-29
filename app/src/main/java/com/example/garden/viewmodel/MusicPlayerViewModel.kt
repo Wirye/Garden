@@ -362,7 +362,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     /** Потоки обычно уже получены для звука. null: узнать не удалось. */
     private suspend fun checkPicture(videoId: String): Boolean? = pictures[videoId]
-        ?: app.streamRepository.getStreams(videoId).getOrNull()?.let { it.video != null }?.also { pictures[videoId] = it }
+        ?: app.streamRepository.getStreams(videoId, attempts = 1).getOrNull()?.let { it.video != null }?.also { pictures[videoId] = it }
 
     /** Полная проверка играющего трека: пара в MusicBrainz, клип и текст. Один раз, когда известна длительность. */
     private fun enrich(card: ObjectData.Card.Music, durationMs: Long) {
