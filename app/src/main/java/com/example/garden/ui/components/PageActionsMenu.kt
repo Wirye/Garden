@@ -40,7 +40,7 @@ fun PageActionsMenu(
         ) {
             Icon(
                 imageVector = MoreVertIco,
-                modifier = Modifier.size(MaterialTheme.dimens.iconLarge),
+                modifier = Modifier.size(MaterialTheme.dimens.iconMedium),
                 tint = tint,
                 contentDescription = null
             )

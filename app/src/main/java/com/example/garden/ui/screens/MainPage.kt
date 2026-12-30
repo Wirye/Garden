@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -400,7 +401,14 @@ fun MainPage(
             isRefreshing = isRefreshing,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = topBarHeight)
+                .offset(
+                    y = with(density) {
+                        topBarHeight + (if (listState.firstVisibleItemIndex == 0) topBarState.barOffsetPx.coerceAtLeast(
+                            -(topBarHeightPx - (topBarHeightPx - listState.firstVisibleItemScrollOffset)).toFloat()
+                                .coerceAtLeast(0f)
+                        ) else topBarState.barOffsetPx).toDp()
+                    }
+                )
         )
 
         MainPageTopBar(
