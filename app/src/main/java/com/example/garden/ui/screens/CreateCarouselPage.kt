@@ -83,6 +83,7 @@ import com.example.garden.Layer
 import com.example.garden.R
 import com.example.garden.database.entities.CardSize
 import com.example.garden.database.entities.CarouselType
+import com.example.garden.database.entities.CollectionGroup
 import com.example.garden.database.entities.CollectionType
 import com.example.garden.database.entities.ImageData
 import com.example.garden.database.entities.LayoutType
@@ -367,7 +368,7 @@ fun CreateCarouselPage(
                                             onSelect = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                                                 stateViewModel.update {
-                                                    copy(carouselType = availableCarouselTypes.value[it])
+                                                    withCarouselType(availableCarouselTypes.value[it])
                                                 }
                                             },
                                             items = availableCarouselTypes.value.map {
@@ -543,7 +544,7 @@ fun CreateCarouselPage(
                                                                     HapticFeedbackType.VirtualKey
                                                                 )
                                                                 stateViewModel.update {
-                                                                    copy(carouselType = availableCarouselTypes.value[it])
+                                                                    withCarouselType(availableCarouselTypes.value[it])
                                                                 }
                                                             },
                                                             items = availableCarouselTypes.value.map {
@@ -1980,6 +1981,13 @@ fun CreateCarouselPage(
     }
 }
 
+/** Пресет, который новому типу не подходит, сбрасывается: карточек для такой карусели в нём нет */
+private fun Layer.CreateCarouselPage.withCarouselType(type: CarouselType): Layer.CreateCarouselPage = copy(
+    carouselType = type,
+    carouselCollectionType = carouselCollectionType
+        .takeIf { it in getAllCollectionByCarouselType(type) } ?: CollectionType.None
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CarouselCollectionPicker(
@@ -2041,51 +2049,23 @@ private fun CarouselCollectionPicker(
                     verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    collections.forEach { collection ->
-                        val isSelected = collection == selectedCollection
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
-                                .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    selectedCollection = collection
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(MaterialTheme.spacing.medium),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier.defaultMinSize(
-                                        minWidth = MaterialTheme.dimens.minButtonHeight,
-                                        minHeight = MaterialTheme.dimens.minButtonHeight
-                                    ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AppAsyncImage(
-                                        imageData = collection.displayIco,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(MaterialTheme.dimens.iconLarge)
-                                            .clip(MaterialTheme.shapes.extraSmall)
-                                            .hazeSource(LocalHazeLayers.current.mainScreen)
-                                            .hazeSourcesForUpperLayers(
-                                                LocalHazeStates.current.hazeStates,
-                                                LocalLayerIndex.current
-                                            )
-                                    )
-                                }
-
-                                Text(
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    text = stringResource(collection.displayNameId),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    // группа стоит там, где её первый пресет
+                    collections.distinctBy { it.group ?: it }.forEach { collection ->
+                        val group = collection.group
+                        if (group == null) {
+                            CollectionPickerRow(
+                                nameId = collection.displayNameId,
+                                ico = collection.displayIco,
+                                isSelected = collection == selectedCollection,
+                                onClick = { selectedCollection = collection }
+                            )
+                        } else {
+                            CollectionPickerGroup(
+                                group = group,
+                                collections = collections.filter { it.group == group },
+                                selected = selectedCollection,
+                                onSelect = { selectedCollection = it }
+                            )
                         }
                     }
                 }
@@ -2108,6 +2088,113 @@ private fun CarouselCollectionPicker(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
                 )
             }
+        }
+    }
+}
+
+/** Несколько пресетов под одним заголовком: по нажатию на него они раскрываются */
+@Composable
+private fun CollectionPickerGroup(
+    group: CollectionGroup,
+    collections: List<CollectionType>,
+    selected: CollectionType?,
+    onSelect: (CollectionType) -> Unit
+) {
+    var isExpanded by rememberSaveable(group) { mutableStateOf(selected in collections) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        CollectionPickerRow(
+            nameId = group.displayNameId,
+            ico = group.displayIco,
+            // пока группа свёрнута, видно, что выбранный пресет внутри неё
+            isSelected = !isExpanded && selected in collections,
+            onClick = { isExpanded = !isExpanded },
+            isExpanded = isExpanded
+        )
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = MaterialTheme.spacing.large, top = MaterialTheme.spacing.small),
+                verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacing.small)
+            ) {
+                collections.forEach { collection ->
+                    CollectionPickerRow(
+                        nameId = collection.displayNameId,
+                        ico = collection.displayIco,
+                        isSelected = collection == selected,
+                        onClick = { onSelect(collection) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** @param isExpanded раскрыта ли группа; null, если это обычный пресет */
+@Composable
+private fun CollectionPickerRow(
+    nameId: Int,
+    ico: ImageData,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    isExpanded: Boolean? = null
+) {
+    val contentColor =
+        if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick)
+            .padding(MaterialTheme.spacing.medium),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.defaultMinSize(
+                minWidth = MaterialTheme.dimens.minButtonHeight,
+                minHeight = MaterialTheme.dimens.minButtonHeight
+            ),
+            contentAlignment = Alignment.Center
+        ) {
+            AppAsyncImage(
+                imageData = ico,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(MaterialTheme.dimens.iconLarge)
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .hazeSource(LocalHazeLayers.current.mainScreen)
+                    .hazeSourcesForUpperLayers(
+                        LocalHazeStates.current.hazeStates,
+                        LocalLayerIndex.current
+                    )
+            )
+        }
+
+        Text(
+            modifier = Modifier.weight(1f),
+            text = stringResource(nameId),
+            style = MaterialTheme.typography.bodyLarge,
+            color = contentColor
+        )
+
+        if (isExpanded != null) {
+            Icon(
+                imageVector = ChevronForward,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(MaterialTheme.dimens.iconLarge)
+                    .rotate(if (isExpanded) 270f else 90f),
+                tint = contentColor
+            )
         }
     }
 }

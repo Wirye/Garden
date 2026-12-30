@@ -14,6 +14,7 @@ import com.example.garden.musicplayer.format
 import com.example.garden.musicplayer.formatArtistRef
 import com.example.garden.utils.matching.NameVariant
 import com.example.garden.utils.matching.pickReadableName
+import com.github.wirye.listenBrainzkt.model.RecordingMetadata
 import com.github.wirye.listenBrainzkt.model.TopRecording
 import com.github.wirye.listenBrainzkt.model.TopReleaseGroup
 import com.github.wirye.listenBrainzkt.model.coverArtUrl
@@ -220,6 +221,40 @@ fun TopRecording.toMusicCard(position: Int = 0, artists: List<ArtistRef>? = null
     externalId = recordingMbid,
     durationMs = length
 ).asWebCard(position)
+
+private fun RecordingMetadata.cover(): ImageData = ImageData.Url(
+    coverArtUrl(release?.caaReleaseMbid, release?.caaId)
+        ?: release?.releaseGroupMbid?.let { albumCoverUrl(it) }.orEmpty()
+)
+
+private fun RecordingMetadata.artistRefs(): List<String> =
+    artist?.artists.orEmpty()
+        .mapNotNull { item -> item.name?.takeIf { it.isNotBlank() }?.let { formatArtistRef(it, item.artistMbid) } }
+        .ifEmpty { listOf(formatArtistRef(artist?.name.orEmpty(), null)) }
+
+/** null, если ListenBrainz не знает названия */
+fun RecordingMetadata.toMusicCard(recordingMbid: String): ObjectData.Card.Music? {
+    return ObjectData.Card.Music(
+        name = recording?.name?.takeIf { it.isNotBlank() } ?: return null,
+        authors = artistRefs(),
+        image = cover(),
+        externalId = recordingMbid,
+        durationMs = recording?.length
+    ).asWebCard()
+}
+
+/** Альбом, в котором вышла запись, или null, если он неизвестен */
+fun RecordingMetadata.toAlbumCard(): ObjectData.Card.Album? {
+    // у трека могут быть приглашённые исполнители, а альбом принадлежит первому
+    val author = artistRefs().first()
+    return ObjectData.Card.Album(
+        name = release?.name?.takeIf { it.isNotBlank() } ?: return null,
+        author = author,
+        authors = listOf(author),
+        image = cover(),
+        externalId = release?.releaseGroupMbid?.takeIf { it.isNotBlank() } ?: return null
+    ).asWebCard()
+}
 
 fun TopReleaseGroup.toAlbumCard(position: Int = 0): ObjectData.Card.Album {
     val artists = artist?.artists.orEmpty()

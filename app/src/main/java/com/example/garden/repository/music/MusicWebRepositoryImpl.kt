@@ -24,9 +24,12 @@ import com.github.wirye.listenBrainzkt.exception.ListenBrainzException
 import com.github.wirye.listenBrainzkt.model.ArtistRadioRecording
 import com.github.wirye.listenBrainzkt.model.RadioArtist
 import com.github.wirye.listenBrainzkt.model.RecordingMetadata
+import com.github.wirye.listenBrainzkt.model.ReleaseGroupInfo
 import com.github.wirye.listenBrainzkt.model.TagRadioRecording
+import com.github.wirye.listenBrainzkt.model.TopArtist
 import com.github.wirye.listenBrainzkt.model.TopRecording
 import com.github.wirye.listenBrainzkt.model.TopReleaseGroup
+import com.github.wirye.listenBrainzkt.model.TopReleaseGroupArtist
 import com.github.wirye.listenBrainzkt.model.coverArtUrl
 import com.github.wirye.musicBrainzkt.MusicBrainzClient
 import com.github.wirye.musicBrainzkt.exception.MusicBrainzException
@@ -41,7 +44,9 @@ import com.github.wirye.musicBrainzkt.model.ReleaseInclude
 import com.github.wirye.musicBrainzkt.model.SearchResult
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.encodeURLPathPart
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -62,7 +67,9 @@ private const val ARTISTS_LIMIT = 50
 private const val MAX_NAMESAKES = 8
 private const val MAX_OWN_RECORDINGS = 1000
 private const val MAX_TOP_RECORDINGS = 100
-private const val POPULAR_RECORDINGS_URL = "https://api.listenbrainz.org/1/stats/sitewide/recordings?range=month&count=100"
+private const val LISTENBRAINZ_URL = "https://api.listenbrainz.org/1/"
+private const val POPULAR_PARAMS = "range=month&count=100"
+private const val MAX_RECOMMENDATIONS = 100
 
 @Serializable
 private data class SitewideRecordings(val payload: Payload) {
@@ -98,13 +105,86 @@ private data class SitewideRecordings(val payload: Payload) {
     }
 }
 
+@Serializable
+private data class SitewideReleaseGroups(val payload: Payload) {
+    @Serializable
+    data class Payload(@SerialName("release_groups") val releaseGroups: List<Entry> = emptyList())
+
+    @Serializable
+    data class Entry(
+        @SerialName("release_group_mbid") val releaseGroupMbid: String? = null,
+        @SerialName("release_group_name") val releaseGroupName: String? = null,
+        @SerialName("artist_name") val artistName: String? = null,
+        @SerialName("artist_mbids") val artistMbids: List<String>? = null,
+        @SerialName("caa_id") val caaId: Long? = null,
+        @SerialName("caa_release_mbid") val caaReleaseMbid: String? = null,
+        @SerialName("listen_count") val listenCount: Long? = null
+    )
+
+    fun toTopReleaseGroups(): List<TopReleaseGroup> = payload.releaseGroups.mapNotNull { entry ->
+        TopReleaseGroup(
+            releaseGroupMbid = entry.releaseGroupMbid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+            releaseGroup = ReleaseGroupInfo(
+                name = entry.releaseGroupName ?: return@mapNotNull null,
+                caaId = entry.caaId,
+                caaReleaseMbid = entry.caaReleaseMbid
+            ),
+            artist = TopReleaseGroupArtist(
+                name = entry.artistName,
+                // если исполнителей несколько, их имена слиты в одну строку и к MBID их не привязать
+                artists = entry.artistMbids?.singleOrNull()
+                    ?.let { listOf(TopArtist(artistMbid = it, creditName = entry.artistName)) }
+                    .orEmpty()
+            ),
+            totalListenCount = entry.listenCount
+        )
+    }.distinctBy { it.releaseGroupMbid }
+}
+
+@Serializable
+private data class SitewideArtists(val payload: Payload) {
+    @Serializable
+    data class Payload(val artists: List<Entry> = emptyList())
+
+    @Serializable
+    data class Entry(
+        @SerialName("artist_mbid") val artistMbid: String? = null,
+        @SerialName("artist_name") val artistName: String? = null
+    )
+
+    /** Без MBID здесь приходят «артисты» вроде «A, B»: это не один исполнитель */
+    fun toArtistRefs(): List<ArtistRef> = payload.artists.mapNotNull { entry ->
+        ArtistRef(
+            name = entry.artistName?.takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+            musicBrainzId = entry.artistMbid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        )
+    }.distinctBy { it.musicBrainzId }
+}
+
+@Serializable
+private data class TokenInfo(
+    val valid: Boolean = false,
+    @SerialName("user_name") val userName: String? = null
+)
+
+@Serializable
+private data class RecommendedRecordings(val payload: Payload) {
+    @Serializable
+    data class Payload(val mbids: List<Entry> = emptyList())
+
+    @Serializable
+    data class Entry(@SerialName("recording_mbid") val recordingMbid: String? = null)
+}
+
 /** Этапы загрузки, а сами запросы и ответы пишутся с тегами MusicBrainz и ListenBrainz */
 const val MUSIC_LOG_TAG = "GardenMusic"
 
 class MusicWebRepositoryImpl(
     private val musicBrainz: () -> MusicBrainzClient,
     private val listenBrainz: () -> ListenBrainzClient,
-    private val messages: UserMessages
+    private val messages: UserMessages,
+    /** Токен ListenBrainz или null, если пользователь его не указал */
+    private val getListenBrainzToken: suspend () -> String?
 ) : MusicWebRepository {
 
     /** Для запросов, которых нет в listenBrainz-kt */
@@ -386,19 +466,81 @@ class MusicWebRepositoryImpl(
             }
         }
 
-    private suspend fun getMetadata(recordingMbids: List<String>): Map<String, RecordingMetadata> =
-        recordingMbids.distinct().chunked(50).flatMap { chunk ->
-            listenBrainz("metadata ${chunk.size}") { metadata.getRecordings(chunk) }.getOrNull().orEmpty().toList()
-        }.toMap()
+    override suspend fun getRecordingsMetadata(recordingMbids: List<String>): Result<Map<String, RecordingMetadata>> {
+        val responses = recordingMbids.distinct().chunked(50).map { chunk ->
+            listenBrainz("metadata ${chunk.size}") { metadata.getRecordings(chunk) }
+        }
+        if (responses.isNotEmpty() && responses.all { it.isFailure }) return responses.first()
+        return Result.success(responses.flatMap { it.getOrNull().orEmpty().toList() }.toMap())
+    }
 
-    override suspend fun getPopularRecordings(): Result<List<TopRecording>> = cached("popularRecordings") {
-        listenBrainzRetry.run("popularRecordings") {
+    private suspend fun getMetadata(recordingMbids: List<String>): Map<String, RecordingMetadata> =
+        getRecordingsMetadata(recordingMbids).getOrNull().orEmpty()
+
+    /**
+     * Для запросов, которых нет в listenBrainz-kt.
+     *
+     * @return тело ответа или null, если отдавать пока нечего: 204, статистику или рекомендации ещё не посчитали
+     */
+    private suspend fun getFromListenBrainz(path: String, token: String? = null): Result<String?> =
+        listenBrainzRetry.run(path) {
             runCatching {
-                val response = httpClient.get(POPULAR_RECORDINGS_URL)
-                // 204: статистику ещё не посчитали
-                if (response.status.value != 200) emptyList()
-                else json.decodeFromString(SitewideRecordings.serializer(), response.bodyAsText()).toTopRecordings()
+                val response = httpClient.get(LISTENBRAINZ_URL + path) {
+                    if (token != null) header("Authorization", "Token $token")
+                }
+                when (val status = response.status.value) {
+                    200 -> response.bodyAsText()
+                    204 -> null
+                    401 -> throw ListenBrainzException.UnauthorizedException("")
+                    429 -> throw ListenBrainzException.RateLimitException(
+                        response.headers["X-RateLimit-Reset-In"]?.toLongOrNull()
+                    )
+                    else -> throw ListenBrainzException.ServerErrorException(status)
+                }
             }
+        }
+
+    override suspend fun getPopularRecordings(): Result<List<TopRecording>> = cached("${POPULAR_CACHE}recordings") {
+        getFromListenBrainz("stats/sitewide/recordings?$POPULAR_PARAMS").mapCatching { body ->
+            body?.let { json.decodeFromString(SitewideRecordings.serializer(), it).toTopRecordings() }.orEmpty()
+        }
+    }
+
+    override suspend fun getPopularReleaseGroups(): Result<List<TopReleaseGroup>> = cached("${POPULAR_CACHE}albums") {
+        getFromListenBrainz("stats/sitewide/release-groups?$POPULAR_PARAMS").mapCatching { body ->
+            body?.let { json.decodeFromString(SitewideReleaseGroups.serializer(), it).toTopReleaseGroups() }.orEmpty()
+        }
+    }
+
+    override suspend fun getPopularArtists(): Result<List<ArtistRef>> = cached("${POPULAR_CACHE}artists") {
+        getFromListenBrainz("stats/sitewide/artists?$POPULAR_PARAMS").mapCatching { body ->
+            body?.let { json.decodeFromString(SitewideArtists.serializer(), it).toArtistRefs() }.orEmpty()
+        }
+    }
+
+    override suspend fun getRecommendedRecordings(): Result<List<String>> {
+        val token = getListenBrainzToken()
+        // у другого токена другой владелец: чужие рекомендации из памяти не берём
+        return cachedListenBrainz("$RECOMMENDATIONS_CACHE${token.hashCode()}") {
+            if (token == null) Result.failure(ListenBrainzException.UnauthorizedException("токен не указан"))
+            else loadRecommendations(token)
+        }
+    }
+
+    /** Рекомендации запрашиваются по имени пользователя, а узнать его можно по токену */
+    private suspend fun loadRecommendations(token: String): Result<List<String>> {
+        val info = getFromListenBrainz("validate-token", token)
+            .mapCatching { json.decodeFromString(TokenInfo.serializer(), it.orEmpty()) }
+            .getOrElse { return Result.failure(it) }
+        val userName = info.userName?.takeIf { info.valid && it.isNotBlank() }
+            ?: return Result.failure(ListenBrainzException.UnauthorizedException("токен неверный"))
+
+        val path = "cf/recommendation/user/${userName.encodeURLPathPart()}/recording?count=$MAX_RECOMMENDATIONS"
+        return getFromListenBrainz(path, token).mapCatching { body ->
+            body?.let { json.decodeFromString(RecommendedRecordings.serializer(), it) }
+                ?.payload?.mbids.orEmpty()
+                .mapNotNull { entry -> entry.recordingMbid?.takeIf { it.isNotBlank() } }
+                .distinct()
         }
     }
 

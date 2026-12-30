@@ -34,7 +34,9 @@ class MusicSettingsViewModel(
     private val settingsManager: SettingsManager,
     private val authManager: AuthManager,
     private val streamRepository: StreamRepository,
-    private val messages: UserMessages
+    private val messages: UserMessages,
+    /** Рекомендации зависят от токена: их нужно собрать заново */
+    private val onListenBrainzTokenChanged: () -> Unit
 ) : ViewModel() {
 
     val lyricsPriority: Flow<LyricsPriority> = settingsManager.lyricsPriority
@@ -53,6 +55,7 @@ class MusicSettingsViewModel(
         viewModelScope.launch {
             authManager.saveListenBrainzToken(token)
             messages.resetTokenMessage()
+            onListenBrainzTokenChanged()
         }
     }
 

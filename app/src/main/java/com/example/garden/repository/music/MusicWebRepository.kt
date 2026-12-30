@@ -5,6 +5,7 @@ import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.musicplayer.ArtistRef
 import com.github.wirye.listenBrainzkt.model.RadioArtist
+import com.github.wirye.listenBrainzkt.model.RecordingMetadata
 import com.github.wirye.listenBrainzkt.model.TagRadioRecording
 import com.github.wirye.listenBrainzkt.model.TopRecording
 import com.github.wirye.listenBrainzkt.model.TopReleaseGroup
@@ -22,6 +23,10 @@ data class WebAlbum(
 /** Музыка из сети: MusicBrainz, ListenBrainz и аватарки Deezer. Ответы живут в памяти, пока работает приложение. */
 /** Начало ключей, под которыми запоминаются похожие артисты, для [MusicWebRepository.forget] */
 const val ARTIST_RADIO_CACHE = "artistRadio:"
+
+/** То же для популярного на всём ListenBrainz и для личных рекомендаций */
+const val POPULAR_CACHE = "sitewide:"
+const val RECOMMENDATIONS_CACHE = "recommendations:"
 
 interface MusicWebRepository {
     suspend fun searchTracks(query: String, limit: Int = 15): Result<List<ObjectEntity>>
@@ -55,6 +60,21 @@ interface MusicWebRepository {
     suspend fun getTopRecordings(artistMbid: String): Result<List<TopRecording>>
     /** Что за последний месяц слушали чаще всего на всём ListenBrainz. Токен не нужен */
     suspend fun getPopularRecordings(): Result<List<TopRecording>>
+
+    /** То же про альбомы и исполнителей. Записей без MBID в ответе нет: их страницу не открыть */
+    suspend fun getPopularReleaseGroups(): Result<List<TopReleaseGroup>>
+    suspend fun getPopularArtists(): Result<List<ArtistRef>>
+
+    /**
+     * MBID записей, которые ListenBrainz советует владельцу токена, лучшие первыми.
+     * Пусто, если советов ещё нет: их считают по прослушиваниям, отправленным в аккаунт.
+     * Без токена приходит UnauthorizedException.
+     */
+    suspend fun getRecommendedRecordings(): Result<List<String>>
+
+    /** Названия, исполнители и альбомы записей. Ошибка только тогда, когда не ответил ни один запрос */
+    suspend fun getRecordingsMetadata(recordingMbids: List<String>): Result<Map<String, RecordingMetadata>>
+
     suspend fun getTopReleaseGroups(artistMbid: String): Result<List<TopReleaseGroup>>
     suspend fun getArtistRadio(artistMbid: String): Result<List<RadioArtist>>
     suspend fun getTagsRadio(tags: List<String>): Result<List<TagRadioRecording>>

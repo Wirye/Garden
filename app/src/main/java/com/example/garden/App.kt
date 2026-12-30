@@ -86,7 +86,8 @@ class App : Application(), ImageLoaderFactory {
         MusicWebRepositoryImpl(
             musicBrainz = { MusicBrainzClient },
             listenBrainz = { listenBrainzClient },
-            messages = messages
+            messages = messages,
+            getListenBrainzToken = { authManager.getListenBrainzToken() }
         )
     }
 

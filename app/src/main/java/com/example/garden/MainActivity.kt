@@ -416,7 +416,10 @@ class MainActivity : ComponentActivity() {
                 settingsManager = app.settingsManager,
                 authManager = authManager,
                 streamRepository = app.streamRepository,
-                messages = app.messages
+                messages = app.messages,
+                onListenBrainzTokenChanged = {
+                    app.applicationScope.launch { app.webObjectsUpdater.onListenBrainzTokenChanged() }
+                }
             )
         }
     }

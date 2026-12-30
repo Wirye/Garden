@@ -76,6 +76,13 @@ interface ObjectDataDao {
     @Query("SELECT * FROM objectData WHERE elementType = :elementType AND LOWER(name) = LOWER(:name) AND link NOT LIKE 'insert:%'")
     suspend fun getOriginalsByName(name: String, elementType: ElementType): List<ObjectEntity>
 
+    /** Имена пресетов, которые выбраны хотя бы в одной карусели */
+    @Query("""
+        SELECT DISTINCT json_extract(info, '$.carouselCollectionType') FROM objectData
+        WHERE elementType = 'Carousel' AND json_extract(info, '$.carouselCollectionType') IS NOT NULL
+    """)
+    suspend fun getUsedCollectionTypes(): List<String>
+
     /** Грубый отбор: в JSON встречается имя или MBID. Точное сравнение авторов делает вызывающий код. */
     @Query("""
         SELECT * FROM objectData

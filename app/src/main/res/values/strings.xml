@@ -219,7 +219,7 @@
     <string name="ListTheAuthorsSeparatedByCommas">Указывайте авторов через запятую</string>
     <string name="playerRetry">Попробовать снова</string>
     <string name="CreateCarouselHelpPageText">"Что такое пресеты и зачем они нужны?
-Пресеты - это не только определённые настройки карусели, но и их функции, например пресет "Последние релизы: АниЛибрия" добавляет в карусель карточки последних релизов с АниЛибрии
+Пресеты - это не только определённые настройки карусели, но и их функции, например пресет "Новые эпизоды (AniLibria)" добавляет в карусель карточки аниме, у которых на АниЛибрии недавно вышли серии
 
 Как работает адаптивный размер?
 Адаптивный размер подстраивает сетку в зависимости от того, сколько карточек по ширине в неё помещается, например, если у нас стоит 3 на 3 обычный размер и 4 на 2 адаптивный, то если в карусель физически может поместиться 4 карточки, то сетка изменится на 4 на 2, если же например стоит 3 на 3 обычный и 6 на 1 - адаптивный, то при 4 будет 2, а при 5 - тоже 2. Подробный алгоритм вы можете найти в коде на гитхабе, файл - calculateObjectsInOneLineAndMaxLinesForAdaptiveGridSize.kt
@@ -343,6 +343,14 @@
     <string name="collectionFavourites">Избранное</string>
     <string name="collectionSpeedDial">Быстрый доступ</string>
     <string name="collectionArtistsForYou">Исполнители для вас</string>
+    <string name="collectionNewEpisodes">Новые эпизоды (AniLibria)</string>
+    <string name="collectionNewEpisodesTitle">Новые эпизоды</string>
+    <string name="collectionRecommendations">Рекомендации (ListenBrainz, нужен токен)</string>
+    <string name="collectionRecommendationsTitle">Рекомендации</string>
+    <string name="collectionGroupPopular">Популярное (ListenBrainz)</string>
+    <string name="collectionPopularArtists">Популярные исполнители</string>
+    <string name="collectionPopularTracks">Популярные треки</string>
+    <string name="collectionPopularAlbums">Популярные альбомы</string>
 
     <!-- Меню карточек -->
     <string name="playNext">Играть следующим</string>
@@ -416,7 +424,7 @@
     <!-- Настройки музыки -->
     <string name="settingsLyricsPriority">Какой текст искать первым</string>
     <string name="settingsListenBrainzToken">Токен ListenBrainz</string>
-    <string name="settingsListenBrainzTokenHint">Необязательно. С ним треки и альбомы артистов сортируются по популярности. Токен есть на странице listenbrainz.org/settings</string>
+    <string name="settingsListenBrainzTokenHint">Необязательно. С ним работает пресет «Рекомендации», а треки и альбомы артистов сортируются по популярности. Токен есть на странице listenbrainz.org/settings</string>
     <string name="settingsListenBrainzTokenSaved">Токен сохранён</string>
     <string name="settingsYtDlp">yt-dlp</string>
     <string name="settingsYtDlpHint">Получает звук и клипы с YouTube. Раз в день сам обновляется до свежей ночной сборки</string>
@@ -425,7 +433,7 @@
     <string name="settingsYtDlpUpdated">yt-dlp обновлён</string>
     <string name="settingsYtDlpLatest">Уже установлена последняя версия</string>
     <string name="settingsYtDlpError">Не удалось обновить yt-dlp. Проверьте интернет</string>
-    <string name="listenBrainzTokenNeeded">ListenBrainz не принял запрос без токена. Добавьте его в настройках, чтобы видеть популярное</string>
+    <string name="listenBrainzTokenNeeded">ListenBrainz не принял запрос: токена нет или он неверный. Укажите его в настройках, чтобы видеть рекомендации и популярное у артистов</string>
 
     <string name="settingsYtDlpErrorEngine">Ошибка Engine: %1$s</string>
     <string name="settingsYtDlpErrorOther">Странная ошибка: %1$s</string>

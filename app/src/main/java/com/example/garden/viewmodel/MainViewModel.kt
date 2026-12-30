@@ -183,7 +183,7 @@ class MainViewModel(
 
     /** Собрать системный список заново */
     fun updateCollection(collectionType: CollectionType) {
-        applicationScope.launch { webObjectsUpdater.update(collectionType) }
+        applicationScope.launch { webObjectsUpdater.refresh(collectionType) }
     }
 
     /** Потянули главную страницу вниз: собрать системные списки заново и дождаться их */
@@ -245,13 +245,17 @@ class MainViewModel(
         val oldManualId = (repository.getRawById(data.id.toLongId())?.info as? ObjectData.Card)?.manualExternalId
 
         val id = repository.saveObject(newData, page, parentId)
-        onCardSaved(id, isManualLinkRemoved = oldManualId != null)
+        onObjectSaved(id, isManualLinkRemoved = oldManualId != null)
         return id
     }
 
-    private fun onCardSaved(id: Long, isManualLinkRemoved: Boolean) {
+    private fun onObjectSaved(id: Long, isManualLinkRemoved: Boolean) {
         applicationScope.launch {
             val saved = repository.getRawById(id) ?: return@launch
+            (saved.info as? ObjectData.Carousel)?.let { carousel ->
+                webObjectsUpdater.onCarouselSaved(carousel)
+                return@launch
+            }
             val externalId = saved.externalId
             when {
                 saved.link is LinkData.Insert || saved.info !is ObjectData.Card -> return@launch

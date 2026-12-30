@@ -17,20 +17,30 @@ import com.example.garden.database.entities.LinkData
 import com.example.garden.database.entities.ObjectData
 import com.example.garden.database.entities.ObjectEntity
 import com.example.garden.database.entities.WebObjectEntity
+import com.example.garden.database.entities.toCard
 import com.example.garden.musicplayer.artistRefs
 import com.example.garden.repository.history.HistoryRepository
 import com.example.garden.repository.music.ARTIST_RADIO_CACHE
 import com.example.garden.repository.music.MusicWebRepository
+import com.example.garden.repository.music.POPULAR_CACHE
+import com.example.garden.repository.music.RECOMMENDATIONS_CACHE
+import com.example.garden.repository.music.RequestRetry
 import com.example.garden.ui.utils.isNull
 import com.example.garden.utils.getElementType
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.matching.isSameAs
 import com.example.garden.utils.matching.normalizeForMatch
+import com.example.garden.utils.toAlbumCard
 import com.example.garden.utils.toLongId
+import com.example.garden.utils.toMusicCard
 import com.example.garden.utils.toObjectEntity
 import com.example.garden.utils.webArtistCard
+import com.github.wirye.anilibriakt.model.Title
+import com.github.wirye.listenBrainzkt.exception.ListenBrainzException
 import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -39,6 +49,12 @@ private const val MAX_ARTISTS_FOR_YOU = 30
 private const val TOP_ARTISTS = 5
 private const val FAVOURITES_PAGE = 50
 private const val MAX_FAVOURITE_PAGES = 40
+/** Больше может не пропустить сам сервер, да и карусель показывает не больше 30 */
+private const val NEW_EPISODES = 30
+private const val MAX_RECOMMENDED_TRACKS = 100
+
+/** Сколько треков из «Быстрого доступа» попробовать, пока у одного из них не найдётся артист в MusicBrainz */
+private const val MAX_SEEDS = 5
 private val SPEED_DIAL_PERIOD = 60.days
 
 /**
@@ -57,15 +73,57 @@ class WebObjectsUpdater(
     private val authManager: AuthManager
 ) {
     private val locks = CollectionType.entries.associateWith { Mutex() }
+    private val aniLibriaRetry = RequestRetry("AniLibria")
 
     // ───────────────────────────── системные списки ─────────────────────────────
 
-    suspend fun updateAll() = CollectionType.system.forEach { update(it) }
+    suspend fun updateAll() {
+        val used = objectDao.getUsedCollectionTypes().toSet()
+        val (aniLibria, others) = CollectionType.system
+            .filter { it !in CollectionType.onDemand || it.name in used }
+            .partition { it == CollectionType.NewEpisodes || it == CollectionType.Favourites }
+        // ListenBrainz пускает запрос в секунду, и AniLibria не должна ждать своей очереди за ним
+        coroutineScope {
+            aniLibria.forEach { launch { update(it) } }
+            launch { others.forEach { update(it) } }
+        }
+    }
 
-    /** Обновление по просьбе пользователя: похожие артисты запрашиваются заново, а не берутся из памяти */
+    /** Обновление по просьбе пользователя: ответы запрашиваются заново, а не берутся из памяти */
     suspend fun refreshAll() {
-        musicWebRepository.forget(ARTIST_RADIO_CACHE)
+        CollectionType.system.forEach { forgetAnswers(it) }
         updateAll()
+    }
+
+    suspend fun refresh(collectionType: CollectionType) {
+        forgetAnswers(collectionType)
+        update(collectionType)
+    }
+
+    private fun forgetAnswers(collectionType: CollectionType) = when (collectionType) {
+        CollectionType.ArtistsForYou -> musicWebRepository.forget(ARTIST_RADIO_CACHE)
+        CollectionType.Recommendations -> {
+            musicWebRepository.forget(RECOMMENDATIONS_CACHE)
+            musicWebRepository.forget(ARTIST_RADIO_CACHE)
+        }
+
+        CollectionType.PopularArtists, CollectionType.PopularTracks, CollectionType.PopularAlbums ->
+            musicWebRepository.forget(POPULAR_CACHE)
+
+        else -> Unit
+    }
+
+    /** Карусель создали или поменяли: пресета, который собирается по запросу, до этого могло не быть */
+    suspend fun onCarouselSaved(carousel: ObjectData.Carousel) {
+        val collectionType = carousel.carouselCollectionType
+        if (collectionType in CollectionType.onDemand) update(collectionType)
+    }
+
+    /** Токен добавили, поменяли или удалили */
+    suspend fun onListenBrainzTokenChanged() {
+        if (CollectionType.Recommendations.name in objectDao.getUsedCollectionTypes()) {
+            update(CollectionType.Recommendations)
+        }
     }
 
     /** Списки, которые зависят от истории */
@@ -81,6 +139,11 @@ class WebObjectsUpdater(
                 CollectionType.Favourites -> buildFavourites()
                 CollectionType.SpeedDial -> buildSpeedDial()
                 CollectionType.ArtistsForYou -> buildArtistsForYou()
+                CollectionType.NewEpisodes -> buildNewEpisodes()
+                CollectionType.Recommendations -> buildRecommendations()
+                CollectionType.PopularArtists -> buildPopularArtists()
+                CollectionType.PopularTracks -> buildPopularTracks()
+                CollectionType.PopularAlbums -> buildPopularAlbums()
                 else -> null
             }
         } catch (e: CancellationException) {
@@ -136,17 +199,108 @@ class WebObjectsUpdater(
                 .getFavoriteReleases(page = page, limit = FAVOURITES_PAGE)
                 .getOrElse { return null }
                 .data
-            titles.forEach { title ->
-                val entity = title.toObjectEntity(position = result.size, sourceType = EntitySourceType.Web)
-                val card = entity.info as? ObjectData.Card ?: return@forEach
-                val localId = entity.externalId
-                    ?.let { objectDao.getByExternalId(it, ElementType.AnimeCard) }?.id
-                result += card.toWebObject(localId)
-            }
+            titles.forEach { title -> title.toWebObject()?.let { result += it } }
             if (titles.size < FAVOURITES_PAGE) break
         }
         return result
     }
+
+    private suspend fun Title.toWebObject(): WebObjectEntity? {
+        val entity = toObjectEntity(position = 0, sourceType = EntitySourceType.Web)
+        // в ответе id тайтла лежит в колонке, а карточке он нужен внутри
+        val card = entity.info as? ObjectData.Card.Anime ?: return null
+        val localId = entity.externalId?.let { objectDao.getByExternalId(it, ElementType.AnimeCard) }?.id
+        return card.copy(externalId = entity.externalId).toWebObject(localId)
+    }
+
+    /** Тайтлы AniLibria, у которых недавно вышла серия: порядок задаёт сервер */
+    private suspend fun buildNewEpisodes(): List<WebObjectEntity>? =
+        aniLibriaRetry.run("latest") { AniLibriaClient.releases.latest(limit = NEW_EPISODES) }
+            .getOrElse { error ->
+                Log.w("WebObjectsUpdater", "Новые эпизоды: ${error.message}")
+                return null
+            }
+            .mapNotNull { it.toWebObject() }
+            .distinctBy { it.externalId }
+            .ifEmpty { null }
+
+    // ───────────────────────────── ListenBrainz ─────────────────────────────
+
+    /**
+     * Личные рекомендации владельца токена, а если ListenBrainz их ещё не посчитал, похожее на первый трек
+     * «Быстрого доступа». В списке и треки, и альбомы: карусель сама отбирает то, что подходит ей по типу.
+     */
+    private suspend fun buildRecommendations(): List<WebObjectEntity>? {
+        val personal = musicWebRepository.getRecommendedRecordings().getOrElse { error ->
+            // без токена пресет не работает; при обычном сбое остаётся прошлый снимок
+            return if (error is ListenBrainzException.UnauthorizedException) emptyList() else null
+        }
+        val recordings = personal.ifEmpty { findSimilarToSpeedDial() ?: return null }.take(MAX_RECOMMENDED_TRACKS)
+        if (recordings.isEmpty()) return emptyList()
+
+        val metadata = musicWebRepository.getRecordingsMetadata(recordings).getOrElse { return null }
+        val known = recordings.mapNotNull { mbid -> metadata[mbid]?.let { mbid to it } }
+
+        val tracks = known.mapNotNull { (mbid, info) -> info.toMusicCard(mbid) }
+        // альбомы начинаются со второй половины: иначе в смешанной карусели рядом с треком стоял бы его же альбом
+        val half = known.size / 2
+        val albums = (known.drop(half) + known.take(half))
+            .mapNotNull { (_, info) -> info.toAlbumCard() }
+            .distinctBy { it.externalId }
+        return listOf(tracks, albums).interleave().map { it.toWebObject(localId = null) }
+    }
+
+    /** MBID записей того же артиста и похожих на него. null: сеть не ответила, пусто: отталкиваться не от чего */
+    private suspend fun findSimilarToSpeedDial(): List<String>? {
+        val seeds = dao.getAllWithLocal(CollectionType.SpeedDial)
+            .mapNotNull { it.toCard() as? ObjectData.Card.Music }
+            .take(MAX_SEEDS)
+        for (seed in seeds) {
+            val artistMbid = findArtistMbid(seed).getOrElse { return null } ?: continue
+            val radio = musicWebRepository.getArtistRadio(artistMbid).getOrElse { return null }
+            return radio
+                .map { artist -> artist.recordings.sortedByDescending { it.totalListenCount ?: 0L } }
+                .interleave()
+                .map { it.recordingMbid }
+                .filter { it != seed.externalId }
+                .distinct()
+        }
+        return emptyList()
+    }
+
+    /** ListenBrainz советует по артисту, а у своих треков MBID артиста часто не записан */
+    private suspend fun findArtistMbid(track: ObjectData.Card.Music): Result<String?> {
+        val artists = track.artistRefs()
+        artists.firstNotNullOfOrNull { it.musicBrainzId }?.let { return Result.success(it) }
+        track.externalId?.let { mbid ->
+            musicWebRepository.getRecordingArtists(listOf(mbid))[mbid]
+                ?.firstNotNullOfOrNull { it.musicBrainzId }
+                ?.let { return Result.success(it) }
+        }
+        val name = artists.firstOrNull()?.name ?: return Result.success(null)
+        return musicWebRepository.findArtistMbid(name)
+    }
+
+    /** Аватарки не ищем: экран сам подгружает их для тех, кого видно */
+    private suspend fun buildPopularArtists(): List<WebObjectEntity>? =
+        musicWebRepository.getPopularArtists().getOrNull()
+            ?.map { webArtistCard(it.musicBrainzId, it.name).toWebObject(localId = null) }
+            ?.ifEmpty { null }
+
+    private suspend fun buildPopularTracks(): List<WebObjectEntity>? {
+        val recordings = musicWebRepository.getPopularRecordings().getOrNull().orEmpty()
+            .distinctBy { it.recordingMbid }
+            .ifEmpty { return null }
+        val artists = musicWebRepository.getRecordingArtists(
+            recordings.filter { it.artistMbids.size != 1 }.map { it.recordingMbid }
+        )
+        return recordings.map { it.toMusicCard(artists = artists[it.recordingMbid]).toWebObject(localId = null) }
+    }
+
+    private suspend fun buildPopularAlbums(): List<WebObjectEntity>? =
+        musicWebRepository.getPopularReleaseGroups().getOrNull()
+            ?.map { it.toAlbumCard().toWebObject(localId = null) }
+            ?.ifEmpty { null }
 
     /** Топ-5 артистов истории → похожие на них: локальные по жанрам треков и веб из LB Radio */
     private suspend fun buildArtistsForYou(): List<WebObjectEntity>? {

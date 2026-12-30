@@ -13,17 +13,29 @@ import com.example.garden.R
 import com.example.garden.ui.components.icons.AccountIco
 import com.example.garden.ui.components.icons.CloseIco
 import com.example.garden.ui.components.icons.FavouriteIco
+import com.example.garden.ui.components.icons.HeadphonesIco
 import com.example.garden.ui.components.icons.HistoryIco
 import com.example.garden.ui.components.icons.InfoIco
+import com.example.garden.ui.components.icons.MusicIco
+import com.example.garden.ui.components.icons.MusicNoteIco
+import com.example.garden.ui.components.icons.SmartDisplayIco
 import com.example.garden.ui.components.icons.SpeedIco
+import com.example.garden.ui.components.icons.StarIco
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** Пресеты, которые в выборе лежат вместе под одним заголовком */
+enum class CollectionGroup(val displayNameId: Int, val displayIco: ImageData) {
+    PopularListenBrainz(R.string.collectionGroupPopular, ImageData.Resource(SavedIcons.POPULAR_ICO))
+}
+
 interface CollectionTypeInterface : Parcelable {
     val displayNameId: Int
     val displayIco: ImageData
+    /** null: пресет стоит в списке сам по себе */
+    val group: CollectionGroup? get() = null
     val overrideEnabled: Boolean get() = false
     val isAddCardEnable: Boolean
     val forCarouselType: List<CarouselType>?
@@ -134,6 +146,93 @@ enum class CollectionType : CollectionTypeInterface {
         override val overrideChildsSize: CardSize = CardSize.MEDIUM
     },
 
+    NewEpisodes {
+        override val displayNameId: Int = R.string.collectionNewEpisodes
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.NEW_EPISODES_ICO)
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = listOf(
+            CarouselType.Anime,
+            CarouselType.AnimeNManga
+        )
+        override val overrideNameId: Int = R.string.collectionNewEpisodesTitle
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = false
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+    Recommendations {
+        override val displayNameId: Int = R.string.collectionRecommendations
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.RECOMMENDATIONS_ICO)
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = listOf(
+            CarouselType.Music,
+            CarouselType.Album,
+            CarouselType.AlbumNMusic
+        )
+        override val overrideNameId: Int = R.string.collectionRecommendationsTitle
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = true
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+    PopularArtists {
+        override val displayNameId: Int = R.string.collectionPopularArtists
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.ACCOUNT_ICO)
+        override val group: CollectionGroup = CollectionGroup.PopularListenBrainz
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = listOf(
+            CarouselType.Artist,
+            CarouselType.ArtistNAlbum,
+            CarouselType.ArtistNMusic,
+            CarouselType.ArtistNMusicNAlbum
+        )
+        override val overrideNameId: Int = R.string.collectionPopularArtists
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = false
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+    PopularTracks {
+        override val displayNameId: Int = R.string.collectionPopularTracks
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.TRACK_ICO)
+        override val group: CollectionGroup = CollectionGroup.PopularListenBrainz
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = listOf(
+            CarouselType.Music,
+            CarouselType.AlbumNMusic,
+            CarouselType.ArtistNMusic,
+            CarouselType.ArtistNMusicNAlbum,
+            CarouselType.PlaylistNMusic
+        )
+        override val overrideNameId: Int = R.string.collectionPopularTracks
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = true
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+    PopularAlbums {
+        override val displayNameId: Int = R.string.collectionPopularAlbums
+        override val displayIco: ImageData = ImageData.Resource(SavedIcons.ALBUM_ICO)
+        override val group: CollectionGroup = CollectionGroup.PopularListenBrainz
+        override val overrideEnabled: Boolean = true
+        override val isAddCardEnable: Boolean = false
+        override val forCarouselType: List<CarouselType>? = listOf(
+            CarouselType.Album,
+            CarouselType.AlbumNMusic,
+            CarouselType.ArtistNAlbum,
+            CarouselType.ArtistNMusicNAlbum
+        )
+        override val overrideNameId: Int = R.string.collectionPopularAlbums
+        override val overrideChildsCornerRadius: SizeType = SizeType.MEDIUM
+        override val overrideChildsShowName: Boolean = true
+        override val overrideChildsShowAuthor: Boolean = true
+        override val overrideChildsSize: CardSize = CardSize.MEDIUM
+    },
+
     // Служебные: в выборе пресета их нет
     Queue {
         override val displayNameId: Int = R.string.spacer
@@ -156,7 +255,15 @@ enum class CollectionType : CollectionTypeInterface {
 
     companion object {
         /** Списки, которые показываются в каруселях */
-        val system: List<CollectionType> = listOf(Latest, Favourites, SpeedDial, ArtistsForYou)
+        val system: List<CollectionType> = listOf(
+            Latest, Favourites, SpeedDial, ArtistsForYou,
+            NewEpisodes, Recommendations, PopularArtists, PopularTracks, PopularAlbums
+        )
+
+        /** Целиком приходят из сети, поэтому собираются, только если есть карусель с таким пресетом */
+        val onDemand: Set<CollectionType> = setOf(
+            NewEpisodes, Recommendations, PopularArtists, PopularTracks, PopularAlbums
+        )
     }
 }
 
@@ -789,7 +896,8 @@ enum class CardSize : Parcelable {
 @Parcelize
 @Serializable
 enum class SavedIcons : Parcelable {
-    CLOSE_ICO, INFO_ICO, ACCOUNT_ICO, FAVOURITE_ICO, HISTORY_ICO, SPEED_ICO;
+    CLOSE_ICO, INFO_ICO, ACCOUNT_ICO, FAVOURITE_ICO, HISTORY_ICO, SPEED_ICO,
+    NEW_EPISODES_ICO, RECOMMENDATIONS_ICO, POPULAR_ICO, TRACK_ICO, ALBUM_ICO;
 
     val imageVector: ImageVector
         get() = when (this) {
@@ -799,6 +907,11 @@ enum class SavedIcons : Parcelable {
             FAVOURITE_ICO -> FavouriteIco
             HISTORY_ICO -> HistoryIco
             SPEED_ICO -> SpeedIco
+            NEW_EPISODES_ICO -> SmartDisplayIco
+            RECOMMENDATIONS_ICO -> HeadphonesIco
+            POPULAR_ICO -> StarIco
+            TRACK_ICO -> MusicNoteIco
+            ALBUM_ICO -> MusicIco
         }
 }
 
