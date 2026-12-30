@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,17 +95,17 @@ import com.example.garden.ui.utils.blockGestures
 import com.example.garden.ui.utils.calculateObjectsInOneLineAndMaxLinesForAdaptiveGridSize
 import com.example.garden.ui.utils.getAspectRatio
 import com.example.garden.ui.utils.toDp
+import com.example.garden.ui.utils.widthOfLongestLine
 import com.example.garden.utils.isLocalId
 import com.example.garden.utils.toLongId
 import com.example.garden.viewmodel.CarouselState
 import com.example.garden.viewmodel.MainViewModel
-import kotlin.math.abs
-import kotlin.math.round
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.round
 
-@OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("FrequentlyChangingValue")
 @Composable
 fun MainPage(
@@ -616,13 +615,17 @@ private fun Carousel(
                         )
                     }
 
+                    val titleStyle = MaterialTheme.typography.titleLarge
+
                     Text(
                         text = carouselName,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = titleStyle,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .widthOfLongestLine(carouselName, titleStyle, maxLines = 2),
                     )
 
                     val isWatchAllButtonExist = onWatchAllClick != null
