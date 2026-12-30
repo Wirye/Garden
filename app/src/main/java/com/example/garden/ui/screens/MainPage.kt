@@ -181,7 +181,7 @@ fun MainPage(
     val pullState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
 
-    val arrangementSpacing = MaterialTheme.spacing.extraLarge
+    val arrangementSpacing = MaterialTheme.spacing.large
     Box(
         modifier = Modifier
             .fillMaxSize()
